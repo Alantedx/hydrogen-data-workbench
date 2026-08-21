@@ -1,0 +1,29 @@
+# ---- 虚拟环境与缓存 ----
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# ---- 构建产物（PyInstaller / NSIS）----
+build/
+build_pending/
+dist/
+dist_pending/
+e2e_output/
+
+# ---- 实验数据（不公开）----
+/吸氢计算.xlsx
+/放氢计算.xlsx
+/活化3-100xq.txt
+/熔锉157mg-275fq-活化2后.txt
+/*.opju
+/_origin_screen*.png
+tests/*.opju
+tests/*.xlsx
+tests/*.png
+tests/*.pyc
+
+# ---- 内部过程文档与调试物 ----
+HYDROGEN_EXE_监视审查_*.md
+HYDROGEN_EXE_开发改动汇总_*.md
+ui_inspector.json
