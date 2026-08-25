@@ -6,7 +6,7 @@
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
-OutFile "C:\Users\1\Desktop\HYDROGEN_EXE_Setup.exe"
+OutFile "dist\HYDROGEN_EXE_Setup.exe"
 InstallDir "$PROGRAMFILES64\HYDROGEN_EXE"
 InstallDirRegKey HKLM "${PRODUCT_DIR_REGKEY}" ""
 RequestExecutionLevel admin

@@ -11,7 +11,7 @@ from parser import DataBlock, parse_txt
 
 # --- Fixtures ---
 
-SAMPLE_FILE = Path(__file__).parent.parent / "活化3-100xq.txt"
+SAMPLE_FILE = Path(__file__).parent / "fixtures" / "sample_data.txt"
 
 
 def _write_temp_file(content: str, encoding: str = "utf-8") -> Path:
@@ -28,10 +28,8 @@ def _write_temp_file(content: str, encoding: str = "utf-8") -> Path:
 
 
 class TestEncoding:
-    def test_gbk_encoding(self):
-        """Real sample file is GBK and should parse correctly."""
-        if not SAMPLE_FILE.exists():
-            pytest.skip("Sample file not found")
+    def test_auto_encoding(self):
+        """The committed sample fixture should parse with auto detection."""
         blocks = parse_txt(SAMPLE_FILE, encoding="auto")
         assert len(blocks) >= 1
         # Check columns are ASCII
@@ -111,9 +109,7 @@ class TestEncoding:
 
 class TestBlockSplitting:
     def test_two_blocks(self):
-        """Sample file should have at least 2 blocks."""
-        if not SAMPLE_FILE.exists():
-            pytest.skip("Sample file not found")
+        """The committed sample fixture should have at least 2 blocks."""
         blocks = parse_txt(SAMPLE_FILE)
         assert len(blocks) >= 2
 
@@ -159,8 +155,6 @@ class TestBlockSplitting:
 class TestDataRowParsing:
     def test_column_names_are_ascii(self):
         """DataFrame columns should use ASCII names."""
-        if not SAMPLE_FILE.exists():
-            pytest.skip("Sample file not found")
         blocks = parse_txt(SAMPLE_FILE)
         expected = set(DATA_COLUMNS)
         assert set(blocks[0].df.columns) == expected
@@ -360,14 +354,12 @@ class TestMetadata:
 
 class TestSampleFile:
     def test_parse_sample_file(self):
-        """Full integration test with the real sample file."""
-        if not SAMPLE_FILE.exists():
-            pytest.skip("Sample file not found")
+        """Full integration test with the committed synthetic fixture."""
         blocks = parse_txt(SAMPLE_FILE)
-        # Should have 2 blocks (first is test with 1 row, second is real with ~438)
+        # Two blocks: the first is a short test block, the second is usable data.
         assert len(blocks) == 2
         assert len(blocks[0].df) == 1
-        assert len(blocks[1].df) > 400
+        assert len(blocks[1].df) > 10
         # Time_min first row is 0
         assert blocks[0].df["Time_min"].iloc[0] == pytest.approx(0.0)
         assert blocks[1].df["Time_min"].iloc[0] == pytest.approx(0.0)

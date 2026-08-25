@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+import worker
 from worker import Worker
 
 
@@ -104,3 +105,15 @@ def test_restarting_same_worker_keeps_thread_runtime_error():
 
     with pytest.raises(RuntimeError):
         worker.start()
+
+
+def test_log_file_prefers_user_appdata_directory(monkeypatch, tmp_path):
+    monkeypatch.setattr(worker.sys, "platform", "win32")
+    appdata = tmp_path / "AppData" / "Roaming"
+    monkeypatch.setenv("APPDATA", str(appdata))
+
+    log_dir, log_file = worker._select_log_file()
+
+    assert log_dir == appdata / "HYDROGEN_EXE"
+    assert log_file == log_dir / "hydrogen_exe.log"
+    assert log_file.is_file()

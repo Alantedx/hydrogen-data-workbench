@@ -37,6 +37,8 @@ pip install -r requirements-dev.txt
 pytest tests/
 ```
 
+默认测试套件使用合成数据和 mock，不要求本机安装 Origin。需要运行真实 Origin COM 集成测试时，使用 `@pytest.mark.origin` 标记并显式执行；CI 默认使用 `pytest -m "not origin"`。
+
 > 注：`tests/` 中依赖的实验数据 fixture（`.xlsx`/`.opju`/`.png`）为实验室数据，未包含在本仓库中。
 
 ## 打包为 EXE

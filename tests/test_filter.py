@@ -9,7 +9,7 @@ import pytest
 from data_filter import clip_heating_value_range, clip_time_range, mark_auto_filter
 from parser import DataBlock, parse_txt
 
-SAMPLE_FILE = Path(__file__).parent.parent / "活化3-100xq.txt"
+SAMPLE_FILE = Path(__file__).parent / "fixtures" / "sample_data.txt"
 
 
 def _make_block(num_rows: int, time_start_min: float = 0.0) -> DataBlock:
@@ -146,9 +146,7 @@ class TestClipHeatingValueRange:
 
 class TestFilterIntegration:
     def test_sample_file_filtering(self):
-        """Test filtering with real sample file."""
-        if not SAMPLE_FILE.exists():
-            pytest.skip("Sample file not found")
+        """Test filtering with the committed synthetic fixture."""
         blocks = parse_txt(SAMPLE_FILE)
         blocks = mark_auto_filter(blocks, min_rows=10)
 
@@ -159,8 +157,6 @@ class TestFilterIntegration:
 
     def test_time_clip_monotonic(self):
         """15min rows <= 30min rows <= full rows."""
-        if not SAMPLE_FILE.exists():
-            pytest.skip("Sample file not found")
         blocks = parse_txt(SAMPLE_FILE)
         df = blocks[1].df  # the real data block
 
@@ -173,8 +169,6 @@ class TestFilterIntegration:
 
     def test_time_bounds(self):
         """max(Time_min) should respect clip value."""
-        if not SAMPLE_FILE.exists():
-            pytest.skip("Sample file not found")
         blocks = parse_txt(SAMPLE_FILE)
         df = blocks[1].df
 
