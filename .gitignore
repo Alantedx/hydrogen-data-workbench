@@ -10,6 +10,7 @@ build_pending/
 dist/
 dist_pending/
 e2e_output/
+backups/
 
 # ---- 实验数据（不公开）----
 /吸氢计算.xlsx
@@ -25,5 +26,4 @@ tests/*.pyc
 
 # ---- 内部过程文档与调试物 ----
 HYDROGEN_EXE_监视审查_*.md
-HYDROGEN_EXE_开发改动汇总_*.md
 ui_inspector.json
