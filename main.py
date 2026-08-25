@@ -23,12 +23,10 @@ from cycle_performance import (
     scan_cycle_folder,
     write_cycle_performance_excel,
 )
+from controllers.category_state import CategoryLabels, update_category_controls
 from config import (
     ENCODING_CANDIDATES,
-    MIN_ROWS_THRESHOLD,
     PLOT_CATEGORIES,
-    TIME_RANGE_OPTIONS,
-    TPD_TEMPERATURE_OPTIONS,
     device_formula_params,
     load_device_config,
     save_device_config,
@@ -60,6 +58,19 @@ from run_storage import (
     update_run_status,
 )
 from worker import Worker, logger
+from views.input_panel import build_input_panel
+from views.app_shell import build_application_shell
+from views.navigation_panel import build_navigation_panel
+from views.output_panel import build_output_panel
+from views.preview_panel import build_preview_panel
+from views.result_panel import build_result_panel
+from views.theme import (
+    THEME_COLORS as _THEME_COLORS,
+    THEME_DARK as _THEME_DARK,
+    THEME_LIGHT as _THEME_LIGHT,
+    apply_theme as apply_application_theme,
+)
+from views.workflow_dialogs import ActivationTemperatureDialog, KissingerInputDialog
 from workspace import (
     Workspace,
     create_workspace,
@@ -81,53 +92,18 @@ _CYCLE_PERFORMANCE_CATEGORY = "循环性能"
 _PCT_CATEGORY = "PCT/Van't Hoff"
 _KISSINGER_CATEGORY = "Kissinger活化能"
 _ISOTHERMAL_KINETICS_CATEGORY = "等温动力学"
+_CATEGORY_LABELS = CategoryLabels(
+    activation_energy=_ACTIVATION_ENERGY_CATEGORY,
+    cycle_performance=_CYCLE_PERFORMANCE_CATEGORY,
+    pct=_PCT_CATEGORY,
+    kissinger=_KISSINGER_CATEGORY,
+    isothermal_kinetics=_ISOTHERMAL_KINETICS_CATEGORY,
+    tpd=_TPD_CATEGORY,
+)
 _TIME_RANGE_CATEGORIES = {_ABSORPTION_CATEGORY, _DESORPTION_CATEGORY}
 _DESORPTION_LIKE_CATEGORIES = {_DESORPTION_CATEGORY, _TPD_CATEGORY}
 _BOLTZMANN_FIT_CATEGORIES = {_DESORPTION_CATEGORY, _ABSORPTION_CATEGORY, _TPD_CATEGORY}
 _TPD_X_AXIS_FROM = 150.0
-_THEME_LIGHT = "light"
-_THEME_DARK = "dark"
-
-_THEME_COLORS = {
-    _THEME_LIGHT: {
-        "bg": "#F5F5F7",
-        "panel": "#FBFBFD",
-        "inset": "#FFFFFF",
-        "fg": "#1D1D1F",
-        "muted": "#6E6E73",
-        "accent": "#0A84FF",
-        "accent_fg": "#ffffff",
-        "border": "#D1D5DB",
-        "selected": "#E5F0FF",
-        "hover": "#EDF3FA",
-        "pressed": "#DCEBFA",
-        "status_ok": "#1E7A34",
-        "status_warn": "#9A6A00",
-        "status_bad": "#C40015",
-        "title_bg": "#FBFBFD",
-        "title_fg": "#1D1D1F",
-        "top_border": "#E2E4E8",
-    },
-    _THEME_DARK: {
-        "bg": "#1C1D20",
-        "panel": "#242529",
-        "inset": "#2A2B30",
-        "fg": "#E6E8EB",
-        "muted": "#9EA4AD",
-        "accent": "#0A84FF",
-        "accent_fg": "#FFFFFF",
-        "border": "#3B3D44",
-        "selected": "#3A4A5E",
-        "hover": "#32343A",
-        "pressed": "#3B3D44",
-        "status_ok": "#32D74B",
-        "status_warn": "#FFD60A",
-        "status_bad": "#FF453A",
-        "title_bg": "#1C1D20",
-        "title_fg": "#F5F5F7",
-        "top_border": "#3B3D44",
-    },
-}
 _TPD_X_AXIS_TITLE = "Temperature (℃)"
 _TPD_X_MAJOR_STEP = 50
 _ORIGIN_Y_AXIS_TITLES = {
@@ -494,167 +470,6 @@ def _parent_of_node(kind_name: str, indices: list[int]) -> tuple[str, list[int],
     return parent_kind, indices[:-1], _child_key(kind_name), indices[-1]
 
 
-class ActivationTemperatureDialog(tk.Toplevel):
-    """Collect one temperature value for every activation-energy workbook sheet."""
-
-    def __init__(
-        self,
-        parent: tk.Misc,
-        sheet_names: list[str],
-        initial_temperatures: dict[str, float] | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.title("填写放氢活化能温度")
-        self.resizable(False, False)
-        self.confirmed = False
-        self.temperatures: dict[str, float] = {}
-        self._vars: dict[str, tk.StringVar] = {}
-
-        frm = ttk.Frame(self, padding=12)
-        frm.pack(fill="both", expand=True)
-
-        ttk.Label(frm, text="工作表").grid(row=0, column=0, sticky="w", padx=(0, 12), pady=(0, 6))
-        ttk.Label(frm, text="温度(℃)").grid(row=0, column=1, sticky="w", pady=(0, 6))
-
-        initial_temperatures = initial_temperatures or {}
-        first_entry = None
-        for row_idx, sheet_name in enumerate(sheet_names, start=1):
-            ttk.Label(frm, text=sheet_name, width=32).grid(row=row_idx, column=0, sticky="w", padx=(0, 12), pady=3)
-            initial = initial_temperatures.get(sheet_name, "")
-            value = "" if initial == "" else str(initial)
-            var = tk.StringVar(value=value)
-            entry = ttk.Entry(frm, textvariable=var, width=12)
-            entry.grid(row=row_idx, column=1, sticky="w", pady=3)
-            self._vars[sheet_name] = var
-            if first_entry is None:
-                first_entry = entry
-
-        btn_row = len(sheet_names) + 1
-        btns = ttk.Frame(frm)
-        btns.grid(row=btn_row, column=0, columnspan=2, sticky="e", pady=(12, 0))
-        ttk.Button(btns, text="取消", command=self._on_cancel).pack(side="right", padx=(6, 0))
-        ttk.Button(btns, text="确定", command=self._on_ok).pack(side="right")
-
-        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
-        self.bind("<Return>", lambda _event: self._on_ok())
-        self.bind("<Escape>", lambda _event: self._on_cancel())
-        self.transient(parent)
-        self.grab_set()
-        if first_entry is not None:
-            first_entry.focus_set()
-
-    def _on_ok(self) -> None:
-        temperatures: dict[str, float] = {}
-        for sheet_name, var in self._vars.items():
-            raw = var.get().strip()
-            if not raw:
-                messagebox.showerror("提示", f"请填写 {sheet_name} 的温度。", parent=self)
-                return
-            try:
-                temperatures[sheet_name] = float(raw)
-            except ValueError:
-                messagebox.showerror("提示", f"{sheet_name} 的温度不是有效数字。", parent=self)
-                return
-        self.temperatures = temperatures
-        self.confirmed = True
-        self.destroy()
-
-    def _on_cancel(self) -> None:
-        self.confirmed = False
-        self.destroy()
-
-
-class KissingerInputDialog(tk.Toplevel):
-    """Collect heating rate beta and peak temperature Tp per TPD/DSC file."""
-
-    def __init__(
-        self,
-        parent: tk.Misc,
-        file_paths: list[str],
-        initial_points: list[tuple[float, float]] | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.title("Kissinger：填写升温速率与峰温")
-        self.resizable(False, False)
-        self.confirmed = False
-        self.points: list[tuple[float, float]] = []
-        self._beta_vars: list[tk.StringVar] = []
-        self._tp_vars: list[tk.StringVar] = []
-
-        frm = ttk.Frame(self, padding=12)
-        frm.pack(fill="both", expand=True)
-        ttk.Label(
-            frm,
-            text="至少 3 组数据；β 不能重复。Tp 应来自可比较的同类峰。",
-            style="Muted.TLabel",
-        ).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
-
-        ttk.Label(frm, text="文件").grid(row=1, column=0, sticky="w", padx=(0, 10))
-        ttk.Label(frm, text="β(℃/min)").grid(row=1, column=1, sticky="w", padx=(0, 10))
-        ttk.Label(frm, text="Tp(℃)").grid(row=1, column=2, sticky="w")
-
-        initial_points = initial_points or []
-        defaults = [(5.0, 350.0), (10.0, 370.0), (20.0, 390.0)]
-        for row_idx, path in enumerate(file_paths, start=2):
-            name = Path(path).name
-            beta, tp = defaults[row_idx - 2] if row_idx - 2 < len(defaults) else (10.0, 350.0)
-            if row_idx - 2 < len(initial_points):
-                beta, tp = initial_points[row_idx - 2]
-            beta_var = tk.StringVar(value=f"{beta:g}")
-            tp_var = tk.StringVar(value=f"{tp:g}")
-            self._beta_vars.append(beta_var)
-            self._tp_vars.append(tp_var)
-            ttk.Label(frm, text=name, width=34).grid(
-                row=row_idx, column=0, sticky="w", padx=(0, 10), pady=3
-            )
-            ttk.Entry(frm, textvariable=beta_var, width=10).grid(
-                row=row_idx, column=1, sticky="w", padx=(0, 10), pady=3
-            )
-            ttk.Entry(frm, textvariable=tp_var, width=10).grid(
-                row=row_idx, column=2, sticky="w", pady=3
-            )
-
-        btn_row = len(file_paths) + 2
-        btns = ttk.Frame(frm)
-        btns.grid(row=btn_row, column=0, columnspan=3, sticky="e", pady=(12, 0))
-        ttk.Button(btns, text="取消", command=self._on_cancel).pack(side="right", padx=(6, 0))
-        ttk.Button(btns, text="确定", command=self._on_ok).pack(side="right")
-
-        self.protocol("WM_DELETE_WINDOW", self._on_cancel)
-        self.bind("<Return>", lambda _event: self._on_ok())
-        self.bind("<Escape>", lambda _event: self._on_cancel())
-        self.transient(parent)
-        self.grab_set()
-
-    def _on_ok(self) -> None:
-        points: list[tuple[float, float]] = []
-        for index, (beta_var, tp_var) in enumerate(zip(self._beta_vars, self._tp_vars), start=1):
-            try:
-                beta = float(beta_var.get().strip())
-                tp = float(tp_var.get().strip())
-            except ValueError:
-                messagebox.showerror("提示", f"第 {index} 组的 β 或 Tp 不是有效数字。", parent=self)
-                return
-            if beta <= 0:
-                messagebox.showerror("提示", f"第 {index} 组的 β 必须大于 0。", parent=self)
-                return
-            points.append((beta, tp))
-        betas = [point[0] for point in points]
-        if len(set(betas)) != len(betas):
-            messagebox.showerror("提示", "升温速率 β 不能重复。", parent=self)
-            return
-        if len(points) < 3:
-            messagebox.showerror("提示", "至少需要 3 组数据。", parent=self)
-            return
-        self.points = points
-        self.confirmed = True
-        self.destroy()
-
-    def _on_cancel(self) -> None:
-        self.confirmed = False
-        self.destroy()
-
-
 class HydrogenApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
@@ -689,7 +504,6 @@ class HydrogenApp:
         """Build the three-pane workbench shell (top bar / data tree / workflow /
         results panel) while preserving every widget attribute used by the
         existing workflow logic."""
-        pad = dict(padx=6, pady=3)
         self.var_theme = tk.StringVar(value=_THEME_LIGHT)
         self._apply_theme(_THEME_LIGHT)
 
@@ -697,24 +511,7 @@ class HydrogenApp:
         self.root.geometry("1280x780")
         self.root.minsize(1000, 640)
 
-        self.main_container = ttk.Frame(self.root)
-        self.main_container.pack(fill="both", expand=True)
-
-        # --- Top bar ---
-        top = ttk.Frame(self.main_container, style="Top.TFrame", padding=(12, 7))
-        top.pack(fill="x")
-        ttk.Label(top, text="储氢数据工作台", style="Title.TLabel").pack(side="left")
-        ttk.Button(top, text="工作区", style="Ghost.TButton", command=self._open_workspace_menu).pack(side="left", padx=(18, 0))
-        ttk.Button(top, text="全局配置", style="Ghost.TButton", command=self._global_config_dialog).pack(side="left", padx=(6, 0))
-        ttk.Button(top, text="环境检测", style="Ghost.TButton", command=self._environment_check_dialog).pack(side="left", padx=(6, 0))
-        ttk.Button(top, text="浅色/深色", style="Ghost.TButton", command=self._toggle_theme).pack(side="left", padx=(6, 0))
-        self.var_workspace_name = tk.StringVar(value="工作区: 未打开")
-        ttk.Label(top, textvariable=self.var_workspace_name, style="TopMuted.TLabel").pack(side="right")
-        ttk.Separator(self.main_container, orient="horizontal").pack(fill="x")
-
-        # --- Body paned window ---
-        self.body_paned = ttk.Panedwindow(self.main_container, orient="horizontal")
-        self.body_paned.pack(fill="both", expand=True, padx=6, pady=4)
+        build_application_shell(self)
         self._build_left_panel(self.body_paned)
         self._build_center_panel(self.body_paned)
         self._build_right_panel(self.body_paned)
@@ -727,11 +524,6 @@ class HydrogenApp:
         self._last_watch_width = 0
         self.root.after(200, self._layout_watchdog)
 
-        # --- Status bar ---
-        self.var_status = tk.StringVar(value="就绪")
-        frm_status = ttk.Frame(self.main_container, padding=4)
-        frm_status.pack(fill="x", side="bottom")
-        ttk.Label(frm_status, textvariable=self.var_status, style="Status.TLabel").pack(side="left")
 
     def _apply_sash_positions(self, width: int) -> None:
         try:
@@ -801,563 +593,21 @@ class HydrogenApp:
         self._apply_theme(new_theme)
 
     def _apply_theme(self, theme_name: str) -> None:
-        """Apply a full light/dark theme to the whole app (no extra deps).
-
-        Follows the laboratory workbench's visual language: layered neutral
-        backgrounds, an accent-colored primary action, muted secondary
-        labels, and explicit colors for every widget state so both themes
-        stay readable.
-        """
-        colors = _THEME_COLORS[theme_name]
-        style = ttk.Style(self.root)
-        try:
-            style.theme_use("clam")
-        except tk.TclError:
-            pass
-        font_family = "Microsoft YaHei UI"
-
-        # --- Base ---
-        style.configure(
-            ".",
-            background=colors["bg"],
-            foreground=colors["fg"],
-            font=(font_family, 10),
-        )
-        style.configure("TFrame", background=colors["bg"])
-        style.configure("Panel.TFrame", background=colors["panel"])
-        style.configure("Inset.TFrame", background=colors["inset"])
-
-        # --- Top bar (neutral, bottom border like the workbench) ---
-        style.configure("Top.TFrame", background=colors["title_bg"])
-        style.configure(
-            "Title.TLabel",
-            background=colors["title_bg"],
-            foreground=colors["title_fg"],
-            font=(font_family, 12, "bold"),
-        )
-        style.configure(
-            "TopMuted.TLabel",
-            background=colors["title_bg"],
-            foreground=colors["muted"],
-        )
-
-        # --- Labels ---
-        style.configure(
-            "Section.TLabel",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            font=(font_family, 10, "bold"),
-        )
-        style.configure(
-            "PanelTitle.TLabel",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            font=(font_family, 11, "bold"),
-        )
-        style.configure(
-            "Muted.TLabel",
-            background=colors["panel"],
-            foreground=colors["muted"],
-        )
-        style.configure("TLabel", background=colors["panel"], foreground=colors["fg"])
-        style.configure(
-            "Status.TLabel",
-            background=colors["bg"],
-            foreground=colors["status_ok"],
-            font=(font_family, 9),
-        )
-
-        # --- Cards (Labelframe) ---
-        style.configure(
-            "TLabelframe",
-            background=colors["panel"],
-            bordercolor=colors["border"],
-            relief="solid",
-            borderwidth=1,
-        )
-        style.configure(
-            "TLabelframe.Label",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            font=(font_family, 9, "bold"),
-        )
-
-        # --- Buttons ---
-        style.configure(
-            "TButton",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            bordercolor=colors["border"],
-            lightcolor=colors["panel"],
-            darkcolor=colors["border"],
-            padding=(10, 5),
-            borderwidth=1,
-            focuscolor=colors["accent"],
-        )
-        style.map(
-            "TButton",
-            background=[
-                ("pressed", colors["pressed"]),
-                ("active", colors["hover"]),
-                ("disabled", colors["bg"]),
-            ],
-            foreground=[("disabled", colors["muted"])],
-        )
-        style.configure(
-            "Primary.TButton",
-            background=colors["accent"],
-            foreground=colors["accent_fg"],
-            bordercolor=colors["accent"],
-            lightcolor=colors["accent"],
-            darkcolor=colors["accent"],
-            font=(font_family, 10, "bold"),
-        )
-        style.map(
-            "Primary.TButton",
-            background=[("pressed", colors["pressed"]), ("disabled", colors["bg"])],
-            foreground=[("disabled", colors["muted"])],
-        )
-        style.configure(
-            "Ghost.TButton",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            bordercolor=colors["border"],
-        )
-        style.map(
-            "Ghost.TButton",
-            background=[
-                ("pressed", colors["pressed"]),
-                ("active", colors["hover"]),
-                ("disabled", colors["bg"]),
-            ],
-            foreground=[("disabled", colors["muted"])],
-        )
-        style.configure(
-            "Danger.TButton",
-            background=colors["status_bad"],
-            foreground="#FFFFFF",
-            bordercolor=colors["status_bad"],
-            font=(font_family, 10, "bold"),
-        )
-
-        # --- Inputs ---
-        style.configure(
-            "TEntry",
-            fieldbackground=colors["inset"],
-            foreground=colors["fg"],
-            bordercolor=colors["border"],
-            lightcolor=colors["inset"],
-            darkcolor=colors["border"],
-            padding=(6, 3),
-            insertcolor=colors["fg"],
-        )
-        style.map(
-            "TEntry",
-            bordercolor=[("focus", colors["accent"])],
-        )
-        style.configure(
-            "TSpinbox",
-            fieldbackground=colors["inset"],
-            foreground=colors["fg"],
-            bordercolor=colors["border"],
-            arrowcolor=colors["fg"],
-            buttoncolor=colors["panel"],
-            padding=(6, 3),
-        )
-        style.map(
-            "TSpinbox",
-            bordercolor=[("focus", colors["accent"])],
-        )
-        style.configure(
-            "TCombobox",
-            fieldbackground=colors["inset"],
-            background=colors["panel"],
-            foreground=colors["fg"],
-            bordercolor=colors["border"],
-            arrowcolor=colors["fg"],
-            padding=(6, 3),
-        )
-        style.map(
-            "TCombobox",
-            bordercolor=[("focus", colors["accent"])],
-            fieldbackground=[("readonly", colors["inset"])],
-            foreground=[("disabled", colors["muted"])],
-        )
-
-        # --- Selection controls ---
-        style.configure(
-            "TCheckbutton",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            padding=(4, 3),
-        )
-        style.map("TCheckbutton", foreground=[("disabled", colors["muted"])])
-        style.configure(
-            "TRadiobutton",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            padding=(4, 3),
-        )
-        style.map("TRadiobutton", foreground=[("disabled", colors["muted"])])
-
-        # --- Treeview ---
-        style.configure(
-            "Treeview",
-            background=colors["panel"],
-            fieldbackground=colors["panel"],
-            foreground=colors["fg"],
-            bordercolor=colors["border"],
-            rowheight=24,
-        )
-        style.map(
-            "Treeview",
-            background=[("selected", colors["selected"])],
-            foreground=[("selected", colors["fg"])],
-        )
-        style.configure(
-            "Treeview.Heading",
-            background=colors["panel"],
-            foreground=colors["fg"],
-            relief="flat",
-            font=(font_family, 9, "bold"),
-            padding=(6, 5),
-        )
-        style.map("Treeview.Heading", background=[("active", colors["hover"])])
-
-        # --- Notebook ---
-        style.configure(
-            "TNotebook",
-            background=colors["panel"],
-            bordercolor=colors["border"],
-        )
-        style.configure(
-            "TNotebook.Tab",
-            background=colors["bg"],
-            foreground=colors["muted"],
-            padding=(12, 6),
-            borderwidth=0,
-        )
-        style.map(
-            "TNotebook.Tab",
-            background=[("selected", colors["panel"])],
-            foreground=[("selected", colors["fg"])],
-        )
-
-        # --- Paned / Separator / Scrollbar ---
-        style.configure("TPanedwindow", background=colors["bg"])
-        style.configure("TSeparator", background=colors["top_border"])
-        style.configure(
-            "Vertical.TScrollbar",
-            background=colors["border"],
-            troughcolor=colors["bg"],
-            bordercolor=colors["bg"],
-            arrowcolor=colors["fg"],
-        )
-        style.configure(
-            "Horizontal.TScrollbar",
-            background=colors["border"],
-            troughcolor=colors["bg"],
-            bordercolor=colors["bg"],
-            arrowcolor=colors["fg"],
-        )
-
-        self.root.configure(background=colors["bg"])
+        """Delegate ttk styling to the theme view module."""
+        apply_application_theme(self.root, theme_name)
 
     def _build_left_panel(self, paned: ttk.Panedwindow) -> None:
-        left = ttk.Frame(paned, style="Panel.TFrame", padding=6)
-        paned.add(left, weight=1)
-        ttk.Label(left, text="实验数据树", style="Section.TLabel").pack(anchor="w")
-        self.var_tree_search = tk.StringVar()
-        search = ttk.Entry(left, textvariable=self.var_tree_search)
-        search.pack(fill="x", pady=(2, 4))
-        search.bind("<KeyRelease>", lambda _event: self._refresh_conditions_tree())
-
-        self.tree_conditions = ttk.Treeview(left, show="tree", height=22)
-        self.tree_conditions.pack(fill="both", expand=True)
-        self.tree_conditions.column("#0", width=150, anchor="w")
-
-        btn_row = ttk.Frame(left)
-        btn_row.pack(fill="x", pady=(4, 0))
-        add_items = (
-            ("+体系", "system"),
-            ("+样品", "sample"),
-            ("+项目", "project"),
-            ("+条件", "condition"),
-        )
-        for index, (text, kind) in enumerate(add_items):
-            row = index // 2
-            column = index % 2
-            ttk.Button(
-                btn_row,
-                text=text,
-                padding=(4, 3),
-                command=lambda node_kind=kind: self._add_tree_node(node_kind),
-            ).grid(row=row, column=column, sticky="ew", padx=(0, 4), pady=(0, 4))
-            btn_row.columnconfigure(column, weight=1)
-        btn_row2 = ttk.Frame(left)
-        btn_row2.pack(fill="x", pady=(4, 0))
-        ttk.Button(btn_row2, text="重命名", padding=(4, 3), command=self._rename_tree_node).pack(
-            side="left", fill="x", expand=True, padx=(0, 4)
-        )
-        ttk.Button(btn_row2, text="删除", padding=(4, 3), command=self._delete_tree_node).pack(
-            side="left", fill="x", expand=True
-        )
-        self._refresh_conditions_tree()
+        build_navigation_panel(self, paned)
 
     def _build_center_panel(self, paned: ttk.Panedwindow) -> None:
         center = ttk.Frame(paned, style="Panel.TFrame", padding=6)
         paned.add(center, weight=4)
-
-        # --- Row 0: file selection ---
-        frm_file = ttk.LabelFrame(center, text="输入文件", padding=4)
-        frm_file.pack(fill="x", **dict(padx=2, pady=2))
-        frm_file.columnconfigure(0, weight=1)
-
-        self.var_file = tk.StringVar()
-        buttons_row = ttk.Frame(frm_file)
-        buttons_row.grid(row=0, column=0, columnspan=5, sticky="ew")
-        # Five equal-weight columns: buttons keep their natural size and the
-        # gaps between them grow/shrink with the pane width.
-        for column_index in range(5):
-            buttons_row.columnconfigure(column_index, weight=1)
-        self.btn_select_file = ttk.Button(buttons_row, text="选择TXT", command=self._on_select_file)
-        self.btn_select_file.grid(row=0, column=0, sticky="")
-        self.btn_select_files = ttk.Button(buttons_row, text="多TXT", command=self._on_select_files)
-        self.btn_select_files.grid(row=0, column=1, sticky="")
-        self.btn_select_folder = ttk.Button(
-            buttons_row,
-            text="循环文件夹",
-            command=self._on_select_cycle_folder,
-            state="disabled",
-        )
-        self.btn_select_folder.grid(row=0, column=2, sticky="")
-        self.btn_select_pct = ttk.Button(
-            buttons_row,
-            text="PCT文件夹",
-            command=self._on_select_pct_folder,
-            state="disabled",
-        )
-        self.btn_select_pct.grid(row=0, column=3, sticky="")
-        self.btn_select_excel = ttk.Button(buttons_row, text="Excel表格", command=self._on_select_activation_excel)
-        self.btn_select_excel.grid(row=0, column=4, sticky="")
-
-        settings_row = ttk.Frame(frm_file)
-        settings_row.grid(row=1, column=0, columnspan=5, sticky="ew", pady=(4, 0))
-        settings_row.columnconfigure(0, weight=1)
-        ttk.Label(settings_row, textvariable=self.var_file, style="Muted.TLabel").grid(
-            row=0, column=0, sticky="w", padx=(0, 12)
-        )
-        ttk.Label(settings_row, text="样品质量(mg):").grid(row=0, column=1, sticky="e", padx=(12, 2))
-        self.var_mass = tk.StringVar(value="140")
-        ttk.Entry(settings_row, textvariable=self.var_mass, width=8).grid(row=0, column=2, sticky="w")
-        ttk.Label(settings_row, text="编码:").grid(row=0, column=3, sticky="e", padx=(12, 2))
-        self.var_encoding = tk.StringVar(value="auto")
-        enc_combo = ttk.Combobox(
-            settings_row, textvariable=self.var_encoding,
-            values=["auto", "gbk", "utf-8", "utf-8-sig"], width=9, state="readonly",
-        )
-        enc_combo.grid(row=0, column=4, sticky="w")
-        ttk.Label(settings_row, text="格式:").grid(row=0, column=5, sticky="e", padx=(12, 2))
-        self.var_profile = tk.StringVar(value="默认")
-        self.combo_profile = ttk.Combobox(
-            settings_row,
-            textvariable=self.var_profile,
-            values=["默认"] + [path.stem for path in self._profile_paths()],
-            width=14,
-            state="readonly",
-        )
-        self.combo_profile.grid(row=0, column=6, sticky="w")
-
-        # --- Row 1: category + ranges ---
-        frm_params = ttk.LabelFrame(center, text="参数", padding=4)
-        frm_params.pack(fill="x", **dict(padx=2, pady=2))
-
-        ttk.Label(frm_params, text="工作流:").grid(row=0, column=0, sticky="w")
-        self.var_category = tk.StringVar()
-        self.combo_category = ttk.Combobox(
-            frm_params, textvariable=self.var_category,
-            values=list(PLOT_CATEGORIES.keys()), state="readonly", width=18,
-        )
-        self.combo_category.grid(row=0, column=1, sticky="w", padx=4)
-        if PLOT_CATEGORIES:
-            self.combo_category.current(0)
-
-        self.lbl_range = ttk.Label(frm_params, text="时间范围:")
-        self.lbl_range.grid(row=0, column=2, sticky="w", padx=(16, 0))
-        self.var_time = tk.StringVar(value="全部")
-        time_frame = ttk.Frame(frm_params)
-        time_frame.grid(row=0, column=3, sticky="w", padx=4)
-        time_values = [
-            (f"{val}min" if val else "全部")
-            for val in TIME_RANGE_OPTIONS
-        ]
-        self.combo_time = ttk.Combobox(
-            time_frame,
-            textvariable=self.var_time,
-            values=time_values,
-            width=9,
-            state="readonly",
-        )
-        self.combo_time.pack(side="left")
-        self.time_frame = time_frame
-
-        self.var_temperature_cutoff = tk.StringVar(value=f"{TPD_TEMPERATURE_OPTIONS[0]}℃")
-        temp_frame = ttk.Frame(frm_params)
-        temp_frame.grid(row=0, column=3, sticky="w", padx=4)
-        temp_values = [f"{val}℃" for val in TPD_TEMPERATURE_OPTIONS]
-        self.combo_temp_cutoff = ttk.Combobox(
-            temp_frame,
-            textvariable=self.var_temperature_cutoff,
-            values=temp_values,
-            width=9,
-            state="readonly",
-        )
-        self.combo_temp_cutoff.pack(side="left")
-        self.temperature_frame = temp_frame
-        self.temperature_frame.grid_remove()
-
-        self.combo_category.bind("<<ComboboxSelected>>", self._on_category_changed)
-
-        ttk.Label(frm_params, text="阈值:").grid(row=1, column=0, sticky="w", padx=(0, 4))
-        self.var_threshold = tk.IntVar(value=MIN_ROWS_THRESHOLD)
-        ttk.Spinbox(frm_params, from_=1, to=999, textvariable=self.var_threshold, width=5).grid(
-            row=1, column=1, sticky="w"
-        )
-        ttk.Label(
-            frm_params,
-            text="数据行数低于阈值的块自动标记为测试块。",
-            style="Muted.TLabel",
-        ).grid(row=1, column=2, columnspan=3, sticky="w", padx=(8, 0))
-
-        # --- Row 2: block preview ---
-        frm_preview = ttk.LabelFrame(center, text="数据块预览", padding=4)
-        frm_preview.pack(fill="both", expand=True, **dict(padx=2, pady=2))
-
-        cols = ("rows", "time_range", "status")
-        self.tree = ttk.Treeview(frm_preview, columns=cols, show="headings", height=10, selectmode="none")
-        self.tree.heading("rows", text="行数")
-        self.tree.heading("time_range", text="时间范围")
-        self.tree.heading("status", text="状态")
-        self.tree.column("rows", width=60, anchor="center")
-        self.tree.column("time_range", width=150, anchor="center")
-        self.tree.column("status", width=110, anchor="center")
-        scrollbar = ttk.Scrollbar(frm_preview, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=scrollbar.set)
-        self.tree.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
-
-        # Checkbox frame below tree
-        frm_checks = ttk.Frame(center)
-        frm_checks.pack(fill="x", padx=2)
-        self.chk_frame = frm_checks
-
-        # --- Row 3: output ---
-        frm_out = ttk.LabelFrame(center, text="输出", padding=4)
-        frm_out.pack(fill="x", **dict(padx=2, pady=2))
-
-        self.var_outdir = tk.StringVar()
-        ttk.Button(frm_out, text="输出目录", command=self._on_select_outdir).pack(side="left")
-        ttk.Label(frm_out, textvariable=self.var_outdir, width=20).pack(side="left", padx=4)
-        self.var_output_name = tk.StringVar()
-        ttk.Entry(frm_out, textvariable=self.var_output_name, width=21).pack(side="right")
-        ttk.Label(frm_out, text="文件名:").pack(side="right", padx=(0, 4))
-
-        # --- Row 4: action buttons ---
-        frm_actions = ttk.Frame(center, padding=4)
-        frm_actions.pack(fill="x", **dict(padx=2, pady=2))
-
-        self.btn_excel = ttk.Button(frm_actions, text="导出 Excel", style="Primary.TButton", command=self._on_export_excel, state="disabled")
-        self.btn_excel.pack(side="left", padx=4)
-
-        self.btn_origin = ttk.Button(frm_actions, text="导出 Excel+Origin", style="Ghost.TButton", command=self._on_export_origin, state="disabled")
-        self.btn_origin.pack(side="left", padx=4)
-
-        self.var_origin_status = tk.StringVar(value="Origin: 检测中...")
-        ttk.Label(frm_actions, textvariable=self.var_origin_status, style="Muted.TLabel").pack(side="left", padx=12)
-
-        ttk.Button(frm_actions, text="查看日志", command=self._on_show_log).pack(side="right", padx=4)
+        build_input_panel(self, center)
+        build_preview_panel(self, center)
+        build_output_panel(self, center)
 
     def _build_right_panel(self, paned: ttk.Panedwindow) -> None:
-        right = ttk.Frame(paned, style="Panel.TFrame", padding=6)
-        paned.add(right, weight=2)
-        ttk.Label(right, text="结果区", style="Section.TLabel").pack(anchor="w", pady=(0, 4))
-
-        # Tab buttons stretch with the panel width (unlike a Notebook, whose
-        # fixed-width tabs do not follow the content area).
-        tab_bar = ttk.Frame(right)
-        tab_bar.pack(fill="x", pady=(0, 6))
-        self.var_result_tab = tk.StringVar(value="summary")
-        self.result_tab_buttons: dict[str, ttk.Button] = {}
-        for index, (key, label) in enumerate(
-            (
-                ("summary", "结果摘要"),
-                ("runs", "运行记录"),
-                ("output", "输出位置"),
-            )
-        ):
-            button = ttk.Button(
-                tab_bar,
-                text=label,
-                style="Ghost.TButton",
-                command=lambda tab_key=key: self._show_result_tab(tab_key),
-            )
-            button.grid(row=0, column=index, sticky="ew", padx=(0, 4) if index < 2 else 0)
-            tab_bar.columnconfigure(index, weight=1)
-            self.result_tab_buttons[key] = button
-
-        self.result_panel = ttk.Frame(right, style="Inset.TFrame", padding=8)
-        self.result_panel.pack(fill="both", expand=True)
-
-        self.tab_summary = ttk.Frame(self.result_panel, style="Inset.TFrame")
-        self.var_result_summary = tk.StringVar(
-            value="尚无运行记录。\n\n完成一次计算后，结果摘要、运行文件与输出位置会显示在这里。"
-        )
-        self.summary_text = tk.Text(
-            self.tab_summary,
-            wrap="word",
-            relief="flat",
-            background=self._theme_color("inset"),
-            foreground=self._theme_color("fg"),
-            font=("Microsoft YaHei UI", 10),
-            width=34,
-            height=14,
-            padx=8,
-            pady=8,
-        )
-        self.summary_text.pack(fill="both", expand=True)
-        self.summary_text.insert("1.0", self.var_result_summary.get())
-        self.summary_text.configure(state="disabled")
-
-        self.tab_runs = ttk.Frame(self.result_panel, style="Inset.TFrame")
-        self.tree_runs = ttk.Treeview(
-            self.tab_runs,
-            columns=("time", "workflow", "status"),
-            show="headings",
-            height=16,
-        )
-        self.tree_runs.heading("time", text="批次")
-        self.tree_runs.heading("workflow", text="流程")
-        self.tree_runs.heading("status", text="状态")
-        self.tree_runs.column("time", width=105, anchor="w")
-        self.tree_runs.column("workflow", width=70, anchor="center")
-        self.tree_runs.column("status", width=60, anchor="center")
-        self.tree_runs.pack(fill="both", expand=True)
-        self._refresh_runs_tree()
-
-        self.tab_output = ttk.Frame(self.result_panel, style="Inset.TFrame")
-        ttk.Label(self.tab_output, text="当前输出目录:", style="Section.TLabel").pack(
-            padx=8, pady=(10, 2), anchor="w"
-        )
-        ttk.Label(self.tab_output, textvariable=self.var_outdir, style="Muted.TLabel").pack(
-            padx=8, pady=2, anchor="w"
-        )
-        ttk.Button(self.tab_output, text="选择输出目录", command=self._on_select_outdir).pack(
-            padx=8, pady=4, anchor="w"
-        )
-        ttk.Button(self.tab_output, text="打开结果文件夹", command=self._open_output_folder).pack(
-            padx=8, pady=2, anchor="w"
-        )
-        self._show_result_tab("summary")
+        build_result_panel(self, paned)
 
     def _show_result_tab(self, key: str) -> None:
         """Switch the results panel tab; tab buttons stretch with the panel."""
@@ -2507,138 +1757,20 @@ class HydrogenApp:
             folder_button.configure(state="disabled" if busy else "normal")
 
     def _on_category_changed(self, _event=None) -> None:
-        """Switch the range selector between time and TPD temperature cutoff."""
-        category = self.var_category.get()
-        if category == _ACTIVATION_ENERGY_CATEGORY:
-            if getattr(self, "cycle_scan", None) is not None:
-                self._clear_cycle_state()
-            self.lbl_range.grid_remove()
-            self.time_frame.grid_remove()
-            self.temperature_frame.grid_remove()
-            self._configure_input_buttons(
-                single_txt="disabled",
-                multiple_txt="disabled",
-                excel="normal",
-                folder="disabled",
-            )
-            self._set_preview_mode(activation=True)
-            if self.activation_excel_path:
-                self._refresh_activation_preview()
-                self.btn_excel.configure(state="normal")
-                ok, _ = _check_origin()
-                self.btn_origin.configure(state="normal" if ok else "disabled")
-            else:
-                self.btn_excel.configure(state="disabled")
-                self.btn_origin.configure(state="disabled")
-        elif category == _CYCLE_PERFORMANCE_CATEGORY:
-            self.lbl_range.grid_remove()
-            self.time_frame.grid_remove()
-            self.temperature_frame.grid_remove()
-            self._configure_input_buttons(
-                single_txt="disabled",
-                multiple_txt="disabled",
-                excel="disabled",
-                folder="normal",
-                pct="disabled",
-            )
-            self._set_preview_mode(cycle=True)
-            cycle_scan = getattr(self, "cycle_scan", None)
-            self.btn_excel.configure(
-                state="normal" if cycle_scan is not None and cycle_scan.sources else "disabled"
-            )
-            self.btn_origin.configure(state="disabled")
-        elif category == _PCT_CATEGORY:
-            if getattr(self, "cycle_scan", None) is not None:
-                self._clear_cycle_state()
-            self.lbl_range.grid_remove()
-            self.time_frame.grid_remove()
-            self.temperature_frame.grid_remove()
-            self._configure_input_buttons(
-                single_txt="disabled",
-                multiple_txt="disabled",
-                excel="disabled",
-                folder="disabled",
-                pct="normal",
-            )
-            self._set_preview_mode(pct=True)
-            pct_scan = getattr(self, "pct_scan", None)
-            self.btn_excel.configure(
-                state="normal" if pct_scan is not None and pct_scan.sources else "disabled"
-            )
-            self.btn_origin.configure(state="disabled")
-        elif category == _KISSINGER_CATEGORY:
-            if getattr(self, "cycle_scan", None) is not None:
-                self._clear_cycle_state()
-            self.lbl_range.grid_remove()
-            self.time_frame.grid_remove()
-            self.temperature_frame.grid_remove()
-            self._configure_input_buttons(
-                single_txt="disabled",
-                multiple_txt="normal",
-                excel="disabled",
-                folder="disabled",
-                pct="disabled",
-            )
-            self._set_preview_mode(kissinger=True)
-            self.btn_origin.configure(state="disabled")
-            if getattr(self, "kissinger_points", None):
-                self._refresh_kissinger_preview()
-                self.btn_excel.configure(state="normal")
-            else:
-                self.btn_excel.configure(state="disabled")
-        elif category == _ISOTHERMAL_KINETICS_CATEGORY:
-            if getattr(self, "cycle_scan", None) is not None:
-                self._clear_cycle_state()
-            self.lbl_range.grid_remove()
-            self.time_frame.grid_remove()
-            self.temperature_frame.grid_remove()
-            self._configure_input_buttons(
-                single_txt="disabled",
-                multiple_txt="disabled",
-                excel="normal",
-                folder="disabled",
-                pct="disabled",
-            )
-            self._set_preview_mode(activation=True)
-            self.btn_origin.configure(state="disabled")
-            if getattr(self, "isothermal_path", ""):
-                self._refresh_isothermal_preview()
-                self.btn_excel.configure(state="normal")
-            else:
-                self.btn_excel.configure(state="disabled")
-        elif category == _TPD_CATEGORY:
-            if getattr(self, "cycle_scan", None) is not None:
-                self._clear_cycle_state()
-            self.lbl_range.configure(text="截止温度:")
-            self.lbl_range.grid()
-            self.time_frame.grid_remove()
-            self.temperature_frame.grid()
-            self._configure_input_buttons(
-                single_txt="normal",
-                multiple_txt="normal",
-                excel="normal",
-                folder="disabled",
-                pct="disabled",
-            )
-            self._set_preview_mode(activation=False)
-        else:
-            if getattr(self, "cycle_scan", None) is not None:
-                self._clear_cycle_state()
-            self.lbl_range.configure(text="时间范围:")
-            self.lbl_range.grid()
-            self.temperature_frame.grid_remove()
-            self.time_frame.grid()
-            self._configure_input_buttons(
-                single_txt="normal",
-                multiple_txt="normal",
-                excel="normal",
-                folder="disabled",
-                pct="disabled",
-            )
-            self._set_preview_mode(activation=False)
+        """Apply selected-workflow input and preview controls."""
+        update_category_controls(self, _CATEGORY_LABELS, _check_origin)
 
     def _do_export(self, include_origin: bool) -> None:
         category = self.var_category.get() or None
+        outdir_var = getattr(self, "var_outdir", None)
+        outdir = outdir_var.get() if outdir_var is not None else ""
+        logger.info(
+            "Export requested: category=%s include_origin=%s input_count=%d outdir=%s",
+            category,
+            include_origin,
+            len(getattr(self, "file_paths", []) or []),
+            outdir,
+        )
         if category == _ACTIVATION_ENERGY_CATEGORY:
             self._do_activation_energy_export_request(include_origin)
             return
@@ -2710,6 +1842,15 @@ class HydrogenApp:
             output_stem = _default_output_stem(getattr(self, "file_paths", []) or [self.file_path])
         out_name = output_stem if output_stem.lower().endswith(".xlsx") else f"{output_stem}.xlsx"
         out_path = Path(self.var_outdir.get()) / out_name
+        logger.info(
+            "Preparing export: category=%s blocks=%d selected=%d minutes=%s x_axis_to=%s output=%s",
+            category,
+            len(self.blocks),
+            len(selected),
+            minutes,
+            x_axis_to,
+            out_path,
+        )
 
         mass = self.var_mass.get()
         zero_points = self._collect_zero_points(clipped_blocks, category, mass)
@@ -3326,6 +2467,13 @@ class HydrogenApp:
         include_origin: bool, zero_point: float | dict[Hashable, float] | None = None, mass: str = "140",
         graph_x_axis_to: float | None = None,
     ) -> None:
+        logger.info(
+            "Worker export started: category=%s blocks=%d include_origin=%s output=%s",
+            category,
+            len(blocks),
+            include_origin,
+            out_path,
+        )
         blocks = self._prepare_export_blocks(blocks, category, zero_point)
         params = device_formula_params(mass)
         write_to_excel(blocks, out_path, category=category, formula_engine=self.engine, params=params)
@@ -3351,6 +2499,7 @@ class HydrogenApp:
                     fitted_y_values,
                     **append_kwargs,
                 )
+        logger.info("Worker export finished: category=%s output=%s", category, out_path)
 
     def _prepare_export_blocks(
         self,
@@ -3423,6 +2572,13 @@ class HydrogenApp:
         x_axis_to: float | None = None,
     ) -> tuple[dict[Hashable, list[tuple[str, str]]], dict[Hashable, list[float]]]:
         """Create Origin graphs for each block. Logs errors but does not raise."""
+        logger.info(
+            "Origin export started: category=%s blocks=%d excel=%s x_axis_to=%s",
+            category,
+            len(blocks),
+            excel_path,
+            x_axis_to,
+        )
         owns_plotter = plotter is None
         if plotter is None:
             plotter = OriginPlotter()
@@ -3616,6 +2772,12 @@ class HydrogenApp:
                 plotter.close()
 
     def _on_export_done(self, out_path: Path, included_origin: bool) -> None:
+        logger.info(
+            "Export completed: category=%s origin=%s output=%s",
+            self.var_category.get(),
+            included_origin,
+            out_path,
+        )
         self.btn_excel.configure(state="normal")
         if self.var_category.get() == _CYCLE_PERFORMANCE_CATEGORY:
             self.btn_origin.configure(state="disabled")
@@ -3635,6 +2797,7 @@ class HydrogenApp:
         messagebox.showinfo("完成", msg)
 
     def _on_error(self, tb: str) -> None:
+        logger.error("GUI operation failed:\n%s", tb)
         self.btn_excel.configure(state="normal")
         if self.var_category.get() == _CYCLE_PERFORMANCE_CATEGORY:
             self.btn_origin.configure(state="disabled")
