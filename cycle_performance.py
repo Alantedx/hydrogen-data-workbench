@@ -13,7 +13,7 @@ from openpyxl.styles import Alignment, Font
 
 from formula_engine import FormulaEngine
 from parser import DataBlock, parse_txt
-from preprocess import apply_absorption_zero_point, apply_zero_point
+from zero_math import apply_absorption_zero_point, apply_zero_point
 from config import device_formula_params
 
 

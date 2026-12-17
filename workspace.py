@@ -168,7 +168,7 @@ def _workspace_manifest(workspace: Workspace) -> dict:
     entries: list[dict] = []
     total_bytes = 0
     for path in sorted(workspace.root.rglob("*")):
-        if path.is_file() and ".hdw" not in path.suffix.lower():
+        if path.is_file() and path != workspace.root / "manifest.json" and ".hdw" not in path.suffix.lower():
             relative = str(path.relative_to(workspace.root))
             total_bytes += path.stat().st_size
             entries.append(

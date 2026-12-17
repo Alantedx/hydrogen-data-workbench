@@ -107,6 +107,7 @@ def device_formula_params(mass: str | float | None = None) -> dict[str, str]:
     """Formula placeholders for the current device volumes, e.g. {"LP_VOL_ML": "13.1"}."""
     config = load_device_config()
     params = {
+        "R_GAS": str(config["gas_constant_j_mol_k"]),
         "LP_VOL_ML": str(config["reactor_pipe_volume_ml"]),
         "SMALL_VOL_ML": str(config["small_reservoir_volume_ml"]),
         "LARGE_VOL_ML": str(config["large_reservoir_volume_ml"]),
@@ -124,12 +125,12 @@ PLOT_CATEGORIES = {
         "formulas": [
             {
                 "target_col": "H2_LP_wt",
-                "expression": "20000 * HP_bar * {LP_VOL_ML} / (8.314 * (273.15 + Reactor_C) * {MASS})",
+                "expression": "20000 * HP_bar * {LP_VOL_ML} / ({R_GAS} * (273.15 + Reactor_C) * {MASS})",
                 "description": "低压侧 H2 含量 (wt%)",
             },
             {
                 "target_col": "H2_HP_wt",
-                "expression": "20000 * HP_bar * {SMALL_VOL_ML} / (8.314 * (273.15 + Temp_C) * {MASS})",
+                "expression": "20000 * HP_bar * {SMALL_VOL_ML} / ({R_GAS} * (273.15 + Temp_C) * {MASS})",
                 "description": "高压侧 H2 含量 (wt%)",
             },
             {
@@ -146,12 +147,12 @@ PLOT_CATEGORIES = {
         "formulas": [
             {
                 "target_col": "H2_LP_wt",
-                "expression": "20000 * LP_bar * {LP_VOL_ML} / (8.314 * (273.15 + Reactor_C) * {MASS})",
+                "expression": "20000 * LP_bar * {LP_VOL_ML} / ({R_GAS} * (273.15 + Reactor_C) * {MASS})",
                 "description": "低压侧 H2 含量 (wt%)",
             },
             {
                 "target_col": "H2_HP_wt",
-                "expression": "20000 * LP_bar * ({SMALL_VOL_ML} + {LARGE_VOL_ML}) / (8.314 * (273.15 + Temp_C) * {MASS})",
+                "expression": "20000 * LP_bar * ({SMALL_VOL_ML} + {LARGE_VOL_ML}) / ({R_GAS} * (273.15 + Temp_C) * {MASS})",
                 "description": "高压侧 H2 含量 (wt%)",
             },
             {
@@ -168,12 +169,12 @@ PLOT_CATEGORIES = {
         "formulas": [
             {
                 "target_col": "H2_LP_wt",
-                "expression": "20000 * LP_bar * {LP_VOL_ML} / (8.314 * (273.15 + Reactor_C) * {MASS})",
+                "expression": "20000 * LP_bar * {LP_VOL_ML} / ({R_GAS} * (273.15 + Reactor_C) * {MASS})",
                 "description": "低压侧 H2 含量 (wt%)",
             },
             {
                 "target_col": "H2_HP_wt",
-                "expression": "20000 * LP_bar * ({SMALL_VOL_ML} + {LARGE_VOL_ML}) / (8.314 * (273.15 + Temp_C) * {MASS})",
+                "expression": "20000 * LP_bar * ({SMALL_VOL_ML} + {LARGE_VOL_ML}) / ({R_GAS} * (273.15 + Temp_C) * {MASS})",
                 "description": "高压侧 H2 含量 (wt%)",
             },
             {

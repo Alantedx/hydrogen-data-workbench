@@ -56,6 +56,7 @@ FitParameterTable = list[tuple[str, str]]
 @dataclass
 class OriginGraphResult:
     path: Path
+    png_path: Path | None = None
     fit_parameters: FitParameterTable = field(default_factory=list)
     fitted_x_values: list[float] = field(default_factory=list)
     fitted_y_values: list[float] = field(default_factory=list)
@@ -476,6 +477,16 @@ class OriginPlotter:
         self._activate_origin_page(graph_name)
         time.sleep(3)
 
+        # 可选导出 1600px 宽 PNG（供工作台内嵌预览；失败不影响 opju 主产物）
+        png_path: Path | None = None
+        if str(fmt).lower() == "png":
+            try:
+                png_path = self._export_png(
+                    graph_name, opju_path.with_suffix(".png")
+                )
+            except RuntimeError as exc:
+                logger.warning("Origin PNG export failed (预览图不可用): %s", exc)
+
         if opju_path.exists():
             logger.info("Origin project saved: %s (%d bytes)", opju_path, opju_path.stat().st_size)
         else:
@@ -483,6 +494,7 @@ class OriginPlotter:
 
         return OriginGraphResult(
             path=opju_path,
+            png_path=png_path,
             fit_parameters=fit_parameters,
             fitted_x_values=fitted_x_values,
             fitted_y_values=fitted_y_values,
@@ -1026,6 +1038,32 @@ class OriginPlotter:
         if "%" in opju_path.name:
             opju_path = opju_path.with_name(opju_path.name.replace("%", "pct"))
         return opju_path.resolve()
+
+    def _export_png(self, page_name: str, png_path: str | Path) -> Path:
+        """Export the active graph page to a 1600px-wide PNG.
+
+        对齐原版工作台（AppData 安装版）的 PNG 预览实现：Origin 出图后用
+        ``expGraph`` 导出 1600px 宽 PNG，并强校验文件真的落地，失败抛中文
+        ``RuntimeError``。生成的 PNG 供工作台内嵌预览（等比缩放显示）。
+        """
+        if self._app is None:
+            raise RuntimeError("Origin COM app is not connected")
+        png = Path(png_path).resolve()
+        png.parent.mkdir(parents=True, exist_ok=True)
+        self._activate_origin_page(page_name)
+        command = (
+            f'expGraph type:=png path:="{self._safe_origin_text(str(png))}" '
+            "width:=1600;"
+        )
+        logger.info("Exporting Origin PNG: %s", command)
+        self._app.Execute(command)
+        time.sleep(2)
+        if not png.is_file():
+            raise RuntimeError(f"Origin 未生成正式 PNG：{png}")
+        logger.info(
+            "Origin PNG exported: %s (%d bytes)", png, png.stat().st_size
+        )
+        return png
 
     def _start_fresh_origin_project(self) -> None:
         """Start a clean Origin project so saved .opju files contain only this export."""

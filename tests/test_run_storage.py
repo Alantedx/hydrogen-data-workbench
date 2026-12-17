@@ -9,6 +9,22 @@ import pytest
 import run_storage as rs
 
 
+def test_qt_history_isolated_and_newest_first(tmp_path):
+    first, second = tmp_path / "a", tmp_path / "b"
+    old, new = "20261215-120000-000001", "20261215-120000-000002"
+    rs.create_run(first, "TPD", [], timestamp=old)
+    rs.create_run(second, "吸氢", [], timestamp=new)
+    output = str(tmp_path / "放氢.xlsx")
+    run = rs.create_run(first, "放氢", [], {"output": output}, timestamp=new)
+    rs.update_run_status(run, "完成")
+
+    records = rs.list_runs(first)
+    assert [item.timestamp for item in records] == [new, old]
+    assert records[0].metadata["params"]["output"] == output
+    assert records[0].status == "完成"
+    assert [item.workflow for item in rs.list_runs(second)] == ["吸氢"]
+
+
 def _touch(path, text: str = "data"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")

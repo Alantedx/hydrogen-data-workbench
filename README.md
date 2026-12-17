@@ -1,6 +1,8 @@
 # 储氢数据工作台（Hydrogen Data Workbench）
 
-面向镁基储氢材料研究的 Sieverts 型仪器数据处理与分析工具（Windows 桌面应用，tkinter GUI）。
+面向镁基储氢材料研究的 Sieverts 型仪器数据处理与分析工具（Windows 桌面应用，PySide6）。
+
+从 [GitHub Releases](https://github.com/Alantedx/hydrogen-data-workbench/releases/latest) 下载 HYDROGEN_EXE.exe，放入用户可写目录。v1.1.0 起可点击“环境检测”右侧的“检查更新”。确认后下载稳定版、核对 GitHub SHA-256 并重启。旧版保留为 .exe.bak。安装目录不可写时请手动下载。
 
 ## 功能
 
@@ -15,19 +17,19 @@
 - **输出**：
   - Excel 导出（`excel_writer.py`）：带中文表头与多工作表
   - Origin 自动绘图（`origin_plotter.py`）：经 win32com 驱动 Origin 生成图
-- **工作区与运行记录**（`workspace.py` / `run_storage.py`）：每次计算按 `runs/<timestamp>/` 归档原始数据与结果
+- **工作区与运行记录**（`workspace.py` / `run_storage.py`）：记录流程、时间、状态及输出路径
 
 ## 环境要求
 
 - Windows + Python 3.10+
 - 依赖：`numpy`、`pandas`、`openpyxl`、`pywin32`
-- Origin 绘图功能需要本机安装 Origin（可选，不影响其他功能）
+- 吸放氢和 TPD 完整拟合及 Origin 绘图需要本机安装 Origin，导出前请保存当前 Origin 项目。
 
 ## 安装与运行
 
 ```bash
 pip install -r requirements.txt
-python main.py
+python qt_workbench.py
 ```
 
 ## 测试
@@ -44,7 +46,7 @@ pytest tests/
 ## 打包为 EXE
 
 ```bash
-pyinstaller hydrogen_exe.spec   # 产出 dist/
+pyinstaller qt_hydrogen_exe.spec   # 产出 dist/
 # 可选：NSIS 安装包
 makensis installer.nsi
 ```
@@ -53,7 +55,7 @@ makensis installer.nsi
 
 | 模块 | 说明 |
 | ---- | ---- |
-| `main.py` | GUI 主程序 |
+| `qt_workbench.py` | GUI 主程序 |
 | `parser.py` / `import_profiles.py` | 数据解析与导入格式配置 |
 | `preprocess.py` / `data_filter.py` | 预处理与过滤 |
 | `formula_engine.py` | 含量计算公式引擎 |
