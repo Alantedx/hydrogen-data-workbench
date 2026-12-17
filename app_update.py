@@ -7,10 +7,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from urllib.error import URLError
+from io import BytesIO
 import tempfile
 from urllib.request import Request, urlopen
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 REPO = "Alantedx/hydrogen-data-workbench"
 RELEASES = f"https://github.com/{REPO}/releases"
 EXE = "HYDROGEN_EXE.exe"
@@ -44,10 +46,36 @@ def parse_release(data, current=VERSION):
     raise ValueError("该版本缺少 Windows 客户端")
 
 
+def _open(request, timeout):
+    try:
+        return urlopen(request, timeout=timeout)
+    except URLError:
+        if sys.platform != "win32":
+            raise
+    # WinHTTP uses the Windows certificate-chain engine and system proxy.
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    try:
+        url = request if isinstance(request, str) else request.full_url
+        http = win32com.client.Dispatch("WinHttp.WinHttpRequest.5.1")
+        http.SetTimeouts(10000, 10000, 10000, timeout * 1000)
+        http.Open("GET", url, False)
+        http.SetRequestHeader("User-Agent", "Hydrogen-Workbench/" + VERSION)
+        http.Send()
+        if http.Status != 200:
+            raise OSError(f"GitHub HTTP {http.Status}")
+        response = BytesIO(bytes(http.ResponseBody))
+        response.geturl = lambda: url
+        return response
+    finally:
+        pythoncom.CoUninitialize()
+
+
 def check(current=VERSION):
     req = Request(f"https://api.github.com/repos/{REPO}/releases/latest",
                   headers={"User-Agent": "Hydrogen-Workbench/" + VERSION, "Cache-Control": "no-cache"})
-    with urlopen(req, timeout=15) as response:
+    with _open(req, timeout=15) as response:
         return parse_release(json.load(response), current)
 
 
@@ -56,7 +84,7 @@ def download(release, folder):
         path = Path(stream.name)
     try:
         digest = hashlib.sha256()
-        with urlopen(release.url, timeout=45) as response, path.open("wb") as stream:
+        with _open(release.url, timeout=45) as response, path.open("wb") as stream:
             if not response.geturl().startswith("https://"):
                 raise ValueError("下载连接不安全")
             while chunk := response.read(1024 * 256):
