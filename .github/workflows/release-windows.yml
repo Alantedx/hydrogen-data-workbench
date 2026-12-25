@@ -1,0 +1,104 @@
+name: Windows release
+
+on:
+  push:
+    branches: ["release/v1.1.2"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hydrogen-windows-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/release/v1.1.2'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Verify committed version
+        run: |
+          python -c "import app_update; assert app_update.VERSION == '1.1.2'"
+          if (-not (Select-String -LiteralPath installer.nsi -SimpleMatch 'PRODUCT_VERSION "1.1.2"')) { throw "Version mismatch" }
+      - name: Test source
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q -m "not origin"
+      - name: Build portable executable
+        run: python -m PyInstaller --noconfirm --clean qt_hydrogen_exe.spec
+      - name: Verify and smoke test packaged executable
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Get-Item -LiteralPath dist/HYDROGEN_EXE.exe
+          if ($exe.Length -le 0 -or $exe.Length -gt 256MB) { throw "Invalid release asset size" }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'hydrogen-smoke-profile'
+          New-Item -ItemType Directory -Force -Path $env:APPDATA | Out-Null
+          $proc = Start-Process -FilePath $exe.FullName -PassThru -WindowStyle Hidden
+          try {
+            Start-Sleep -Seconds 25
+            $proc.Refresh()
+            if ($proc.HasExited) { throw "Packaged app exited during startup: $($proc.ExitCode)" }
+          } finally {
+            Get-Process -Name HYDROGEN_EXE -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+          $sha = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText((Join-Path $PWD "dist/SHA256SUMS.txt"), "$sha  HYDROGEN_EXE.exe`n", [Text.Encoding]::ASCII)
+      - name: Upload verified package
+        uses: actions/upload-artifact@v4
+        with:
+          name: hydrogen-v1.1.2-windows
+          path: |
+            dist/HYDROGEN_EXE.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hydrogen-v1.1.2-windows
+      - name: Publish verified package as stable release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=v1.1.2
+          repo="$GITHUB_REPOSITORY"
+          sha256sum -c SHA256SUMS.txt
+          expected="$(sha256sum HYDROGEN_EXE.exe | cut -d' ' -f1)"
+          size="$(stat -c %s HYDROGEN_EXE.exe)"
+          test "$size" -gt 0 && test "$size" -le 268435456
+          # Never replace an existing release or tag. Require the known source baseline.
+          if gh api "repos/$repo/git/ref/tags/$tag" >/dev/null 2>&1; then
+            echo "Tag already exists; refusing to overwrite"; exit 1
+          fi
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" = "63a1fdcade230156a0b7d2f4d9ff272a3933c6d0"
+          gh release create "$tag" HYDROGEN_EXE.exe --repo "$repo" --target "$GITHUB_SHA" --draft \
+            --title "储氢数据工作台 v1.1.2" \
+            --notes "修复 PCT / Van't Hoff 焓值单位换算错误：ΔH(kJ/mol) 不再重复除以 1000；保留原有吸放氢符号约定。新增吸放氢拟合与 Excel 导出回归测试。此前由旧版生成的 ΔH 建议复核。Windows 便携版，支持内置检查更新。"
+          release_id="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name == "v1.1.2" and .draft) | .id')"
+          test -n "$release_id"
+          gh api "repos/$repo/releases/$release_id" > release.json
+          python -c 'import json,sys; r=json.load(open("release.json")); a=next(a for a in r["assets"] if a["name"]=="HYDROGEN_EXE.exe"); assert r["draft"] and r["tag_name"]=="v1.1.2" and r["target_commitish"]==sys.argv[1]; assert a["digest"]=="sha256:"+sys.argv[2] and a["size"]==int(sys.argv[3])' "$GITHUB_SHA" "$expected" "$size"
+          # Advance main only after the tested package is available and verified.
+          gh api --method PATCH "repos/$repo/git/refs/heads/main" -f sha="$GITHUB_SHA" -F force=false --jq .object.sha
+          gh release edit "$tag" --repo "$repo" --draft=false --latest
+          gh api "repos/$repo/releases/latest" > latest.json
+          python -c 'import json,sys; r=json.load(open("latest.json")); a=next(a for a in r["assets"] if a["name"]=="HYDROGEN_EXE.exe"); assert r["tag_name"]=="v1.1.2" and not r["draft"] and not r["prerelease"]; assert a["digest"]=="sha256:"+sys.argv[1] and a["size"]==int(sys.argv[2]) and a["browser_download_url"]=="https://github.com/Alantedx/hydrogen-data-workbench/releases/download/v1.1.2/HYDROGEN_EXE.exe"' "$expected" "$size"
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+

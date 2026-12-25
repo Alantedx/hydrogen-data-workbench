@@ -12,7 +12,7 @@ from io import BytesIO
 import tempfile
 from urllib.request import Request, urlopen
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 REPO = "Alantedx/hydrogen-data-workbench"
 RELEASES = f"https://github.com/{REPO}/releases"
 EXE = "HYDROGEN_EXE.exe"

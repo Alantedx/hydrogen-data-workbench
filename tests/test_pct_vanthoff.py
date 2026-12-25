@@ -125,26 +125,29 @@ def test_suggest_peq_finds_plateau_mean(tmp_path):
     assert half_width == pytest.approx(0.0, abs=1e-9)
 
 
-def test_vanthoff_fit_returns_expected_thermodynamics():
+@pytest.mark.parametrize("direction", ["REH", "DEH"])
+def test_vanthoff_fit_returns_expected_thermodynamics(direction, tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
     slope = -14.0  # ln(Peq) = slope * 1000/T + intercept
     intercept = 25.0
     rows = [
         pct.PeqRow(
             temperature_c=temperature_c,
-            direction="REH",
+            direction=direction,
             peq_bar=math.exp(slope * (1000.0 / (temperature_c + 273.15)) + intercept),
         )
         for temperature_c in (280.0, 300.0, 320.0)
     ]
 
-    fit = pct.fit_vanthoff(rows, "REH")
+    fit = pct.fit_vanthoff(rows, direction)
 
     assert fit.valid
     assert len(fit.points) == 3
     assert fit.slope == pytest.approx(slope, rel=1e-9)
     assert fit.intercept == pytest.approx(intercept, rel=1e-9)
     assert fit.r_squared == pytest.approx(1.0)
-    assert fit.enthalpy_kj_mol == pytest.approx(-slope * 8.314 / 1000.0)
+    assert fit.enthalpy_kj_mol == pytest.approx(116.396)
+    assert fit.entropy_j_mol_k == pytest.approx(207.85)
 
 
 def test_vanthoff_requires_at_least_two_points():
@@ -179,6 +182,37 @@ def test_run_pct_vanthoff_writes_excel_with_peq_and_fit(tmp_path):
     values = [summary.cell(row=row, column=3).value for row in range(2, 8)]
     assert all(isinstance(value, (int, float)) for value in values)
     wb.close()
+
+
+def test_vanthoff_export_preserves_known_enthalpy_units(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    scan = pct.scan_pct_folder(_make_pct_folder(tmp_path), encoding="auto", min_rows=2)
+    # Generate dimensionless ln(Peq / 1 bar) from known thermodynamics.
+    # Both branches retain the existing dehydrogenation-equivalent convention.
+    expected = {"REH": (67.2, 124.5), "DEH": (78.1, 139.7)}
+    rows = [
+        pct.PeqRow(temp, direction, math.exp(
+            -1000.0 * enthalpy / (8.314 * (temp + 273.15)) + entropy / 8.314
+        ))
+        for direction, (enthalpy, entropy) in expected.items()
+        for temp in (280.0, 300.0, 320.0)
+    ]
+    output = tmp_path / "thermodynamics.xlsx"
+    pct.run_pct_vanthoff(scan, rows, output)
+    wb = load_workbook(output, data_only=True)
+    try:
+        sheet = wb["Peq" + "\u4e0e" + "Van't Hoff"]
+        fit_rows = list(sheet.iter_rows(min_row=len(rows) + 5, values_only=True))
+        assert len(fit_rows) == 2
+        for row, direction in zip(fit_rows, ("REH", "DEH")):
+            enthalpy, entropy = expected[direction]
+            assert row[1] == pytest.approx(-enthalpy / 8.314)
+            assert row[3] == pytest.approx(enthalpy)
+            assert row[4] == pytest.approx(entropy)
+            assert row[5] == pytest.approx(1.0)
+            assert row[6] == 3
+    finally:
+        wb.close()
 
 
 def test_run_pct_vanthoff_requires_positive_mass(tmp_path):

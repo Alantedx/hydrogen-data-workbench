@@ -396,7 +396,9 @@ def fit_vanthoff(peq_rows: list[PeqRow], direction: str) -> VanTHoffFit:
     slope, intercept, r_squared = linear_fit(points)
     valid = len(points) >= 2 and math.isfinite(slope)
     gas_constant = float(load_device_config()["gas_constant_j_mol_k"])
-    enthalpy = -slope * gas_constant / 1000.0 if valid else float("nan")
+    # x = 1000/T, so the slope already contains the J-to-kJ conversion.
+    # Keep the existing dehydrogenation-equivalent sign convention for both branches.
+    enthalpy = -slope * gas_constant if valid else float("nan")
     entropy = intercept * gas_constant if valid else float("nan")
     return VanTHoffFit(
         direction=direction,
