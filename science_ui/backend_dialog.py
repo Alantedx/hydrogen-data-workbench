@@ -30,7 +30,7 @@ def missing(parent, text):
     box.addButton("关闭", QMessageBox.RejectRole)
     box.exec()
     if box.clickedButton() is download:
-        QDesktopServices.openUrl(QUrl("https://github.com/Alantedx/hydrogen-data-workbench/releases/download/v2.0.0/setup_gsas.py"))
+        QDesktopServices.openUrl(QUrl("https://github.com/Alantedx/hydrogen-data-workbench/releases/download/v2.0.1/setup_gsas.py"))
     elif box.clickedButton() is official:
         guide()
 

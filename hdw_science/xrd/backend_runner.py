@@ -10,6 +10,9 @@ from ..resources import temporary
 
 
 def default_python():
+    managed = Path.home() / ".hdw-gsas" / "env" / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    if managed.is_file():
+        return str(managed)
     if not getattr(sys, "frozen", False):
         return sys.executable
     commands = ("python", "python3") if sys.platform == "win32" else ("python3", "python")

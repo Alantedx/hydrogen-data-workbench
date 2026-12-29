@@ -61,7 +61,7 @@ class SpectrumView(QWidget):
         actions.addWidget(self.select,1)
         self.chart = QVBoxLayout()
         layout.addLayout(self.chart,1)
-        layout.addWidget(app.status_label)
+        self._reopened = False
         self.clear()
 
     def clear(self):
@@ -96,8 +96,9 @@ class SpectrumView(QWidget):
         path = Path(paths[0])
         self.source.setText("、".join(Path(p).name for p in paths))
         self.name.setText(path.stem)
-        if not self.root.text():
+        if not self.root.text() or self._reopened:
             self.root.setText(str(path.parent))
+            self._reopened = False
         self.job("解析中",lambda: self.panel.scan(paths),self.scanned)
 
     def scanned(self, data):
@@ -154,7 +155,8 @@ class SpectrumView(QWidget):
         self.panel.hide()
         self.source.setText(str(result.folder))
         self.name.setText(result.sample)
-        self.root.setText(str(result.folder))
+        self.root.setText(str(result.folder.parent))
+        self._reopened = True
         self.show_result(result, reopened=True)
 
     def show_result(self, result, preview=False, reopened=False):

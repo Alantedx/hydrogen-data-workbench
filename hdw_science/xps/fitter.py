@@ -431,12 +431,18 @@ def fit_region(spec: Spectrum, preset: RegionPreset, charge_shift_eV: float = 0.
     for row in comp_table:
         row["selected"] = (row["model"] == best.selected_model)
     best.model_comparison = comp_table
+    net_peak_amp = float(np.max(best.y_calc - best.background))
     if preset.background == "smart_shirley":
         from scipy.ndimage import uniform_filter1d
         smooth = uniform_filter1d(y, size=max(3, min(7, len(y) // 25)))
-        if np.any(np.diff(best.background) < -1e-8) or np.any(best.background > smooth + 1e-8):
+        span_y = max(float(np.ptp(y)), 1.0)
+        noise_tol = max(2.0 * best.rmse, 0.03 * max(net_peak_amp, 0.0), 1e-6 * span_y)
+        max_drop = float(np.max(np.maximum.accumulate(best.background) - best.background))
+        bg_excess = best.background - smooth
+        non_monotonic = max_drop > max(1.5 * best.rmse, 0.02 * span_y, 1e-6 * span_y)
+        exceeds_data = float(np.max(bg_excess)) > noise_tol and int(np.sum(bg_excess > 0.5 * noise_tol)) >= 3
+        if non_monotonic or exceeds_data:
             best.warnings.append("基线回退或线性微调后非单调或高于平滑数据，请核查。")
-    net_peak_amp = float(np.max(best.y_calc - best.background))
     if best.rmse > 0 and net_peak_amp < 2.5 * best.rmse:
         best.warnings.append(f"谱区信噪比较低 (净峰高/RMSE = {net_peak_amp / best.rmse:.1f} < 2.5)，痕量信号分峰比例不确定度较大")
     for s in best.states:
@@ -445,9 +451,48 @@ def fit_region(spec: Spectrum, preset: RegionPreset, charge_shift_eV: float = 0.
     return best
 
 
-def calibrate_c1s_shift(c1s_spec: Spectrum, lib: XPSLibrary) -> tuple[float, RegionFitResult]:
+def _shift_preset(preset: RegionPreset, delta_eV: float) -> RegionPreset:
+    """Shift a region preset's BE window and state priors when using a custom C 1s reference."""
+    if abs(delta_eV) <= 1e-9:
+        return preset
+    models = [
+        ModelPreset(
+            name=m.name,
+            states=[
+                StatePrior(
+                    label=st.label,
+                    assignment=st.assignment,
+                    center_eV=st.center_eV + delta_eV,
+                    window_eV=(st.window_eV[0] + delta_eV, st.window_eV[1] + delta_eV),
+                    fwhm_eV=st.fwhm_eV,
+                    eta=st.eta,
+                    asym=st.asym,
+                    splitting_eV=st.splitting_eV,
+                    is_satellite_of=st.is_satellite_of,
+                )
+                for st in m.states
+            ],
+        )
+        for m in preset.models
+    ]
+    return RegionPreset(
+        key=preset.key,
+        aliases=preset.aliases,
+        be_range_eV=(preset.be_range_eV[0] + delta_eV, preset.be_range_eV[1] + delta_eV),
+        background=preset.background,
+        orbital_type=preset.orbital_type,
+        rsf_al_ka=preset.rsf_al_ka,
+        models=models,
+        spin_orbit=preset.spin_orbit,
+        caveat=preset.caveat,
+    )
+
+
+def calibrate_c1s_shift(c1s_spec: Spectrum, lib: XPSLibrary,
+                        forced_model: str | None = None) -> tuple[float, RegionFitResult]:
     """Determine charge shift ΔE = target_be - raw_C-C_be from raw C 1s spectrum."""
-    c_preset = lib.regions[lib.charge_region]
+    delta_ref = float(lib.target_be_eV) - float(getattr(lib, "base_target_be_eV", 284.80))
+    c_preset = _shift_preset(lib.regions[lib.charge_region], delta_ref)
     # Coarse peak-apex shift estimate so raw charging up to ±3.5 eV still lands inside window
     mask_coarse = (c1s_spec.be_eV >= 280.5) & (c1s_spec.be_eV <= 289.5)
     be_sub = c1s_spec.be_eV[mask_coarse] if np.any(mask_coarse) else c1s_spec.be_eV
@@ -455,7 +500,7 @@ def calibrate_c1s_shift(c1s_spec: Spectrum, lib: XPSLibrary) -> tuple[float, Reg
     rough_cc = float(be_sub[int(np.argmax(y_sub))])
     shift0 = lib.target_be_eV - rough_cc
 
-    fit0 = fit_region(c1s_spec, c_preset, charge_shift_eV=shift0)
+    fit0 = fit_region(c1s_spec, c_preset, charge_shift_eV=shift0, forced_model=forced_model)
     cc_state = next((s for s in fit0.states if s.label == lib.charge_component), fit0.states[0])
     exact_shift = lib.target_be_eV - cc_state.raw_main_center_eV
     final_c1s = fit_region(c1s_spec, c_preset, charge_shift_eV=exact_shift, forced_model=fit0.selected_model)
@@ -469,6 +514,7 @@ def fit_dataset(spectra: dict[str, Spectrum], lib: XPSLibrary,
     """Fit all recognized high-resolution XPS regions in a sample dataset."""
     forced_models = forced_models or {}
     shift_eV = 0.0
+    delta_ref = 0.0
     charge_info = {"mode": "none", "shift_eV": 0.0, "target_be_eV": lib.target_be_eV}
     region_fits: dict[str, RegionFitResult] = {}
 
@@ -477,7 +523,10 @@ def fit_dataset(spectra: dict[str, Spectrum], lib: XPSLibrary,
         charge_info = {"mode": "manual", "shift_eV": shift_eV, "target_be_eV": lib.target_be_eV}
     elif auto_charge_correct and lib.charge_region in spectra:
         c_spec = spectra[lib.charge_region]
-        shift_eV, c_fit = calibrate_c1s_shift(c_spec, lib)
+        delta_ref = float(lib.target_be_eV) - float(getattr(lib, "base_target_be_eV", 284.80))
+        shift_eV, c_fit = calibrate_c1s_shift(
+            c_spec, lib, forced_model=forced_models.get(lib.charge_region)
+        )
         region_fits[lib.charge_region] = c_fit
         cc_st = next((s for s in c_fit.states if s.label == lib.charge_component), c_fit.states[0])
         charge_info = {
@@ -497,7 +546,8 @@ def fit_dataset(spectra: dict[str, Spectrum], lib: XPSLibrary,
         preset = lib.regions.get(rkey)
         if preset is None:
             continue
-        region_fits[rkey] = fit_region(spec, preset, charge_shift_eV=shift_eV,
+        preset_eff = _shift_preset(preset, delta_ref)
+        region_fits[rkey] = fit_region(spec, preset_eff, charge_shift_eV=shift_eV,
                                        forced_model=forced_models.get(rkey))
 
     # Semi-quantitative RSF-normalized surface atomic % across fitted narrow scans

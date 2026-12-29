@@ -142,3 +142,113 @@ def test_synthetic_c1s_charge_calibration_and_nb3d_bic_and_doublet_ratio(tmp_pat
     sp_nb3 = Spectrum(name="Nb3d Scan", region_key="Nb3d", be_eV=be_nb, intensity=ynb3)
     nb3_fit = fit_region(sp_nb3, XLIB.regions["Nb3d"], charge_shift_eV=true_shift)
     assert nb3_fit.selected_model == "Nb3d_reduced_3state"
+
+
+@pytest.mark.parametrize("asym", [0.0, 0.12, 0.25, 0.50])
+def test_asymmetric_profile_actual_fwhm_and_area(asym):
+    be = np.linspace(-150.0, 150.0, 300001)
+    y = area_pseudo_voigt(be, center=0.0, fwhm=1.4, area=1000.0, eta=0.30, asym=asym)
+    above = np.where(y >= 0.5 * float(np.max(y)))[0]
+    actual_fwhm = float(be[above[-1]] - be[above[0]])
+    assert actual_fwhm == pytest.approx(1.4, rel=2e-3)
+    assert trapezoid(y, be) == pytest.approx(1000.0, rel=5e-3)
+
+
+def test_smart_shirley_noise_calibrated_baseline_warning():
+    pre = XLIB.regions["C1s"]
+    be = np.arange(pre.be_range_eV[0] + 0.3, pre.be_range_eV[1] - 0.3, 0.05)
+    peak = area_pseudo_voigt(be, 284.8, 1.1, 9000.0, eta=0.3) + area_pseudo_voigt(be, 286.3, 1.2, 2000.0, eta=0.3)
+    cum = np.cumsum(peak) / np.sum(peak)
+    truth = 1500.0 + 400.0 * cum + peak
+    false_pos = 0
+    for seed in range(15):
+        y = np.random.default_rng(seed).poisson(truth).astype(float)
+        fr = fit_region(Spectrum("C1s", "C1s", be.copy(), y), pre, 0.0)
+        if any("基线" in w for w in fr.warnings):
+            false_pos += 1
+    assert false_pos == 0
+
+    # Strongly decreasing background must still emit a baseline warning.
+    y_dec = 2100.0 - 450.0 * (be - be[0]) / (be[-1] - be[0]) + peak
+    fr_dec = fit_region(Spectrum("C1s", "C1s", be.copy(), np.random.default_rng(1).poisson(y_dec).astype(float)), pre, 0.0)
+    assert any("基线" in w for w in fr_dec.warnings)
+
+
+def test_custom_c1s_reference_shifts_priors_and_allows_forced_model():
+    be_c = np.linspace(279.0, 296.0, 341)
+    raw_cc = 283.90
+    yc = (
+        1000.0
+        + area_pseudo_voigt(be_c, raw_cc, 1.2, 5000.0, 0.30)
+        + area_pseudo_voigt(be_c, raw_cc + 1.5, 1.3, 1200.0, 0.30)
+        + area_pseudo_voigt(be_c, raw_cc + 2.8, 1.3, 900.0, 0.30)
+        + area_pseudo_voigt(be_c, raw_cc + 4.1, 1.4, 700.0, 0.30)
+    )
+    be_nb = np.linspace(198.0, 215.0, 341)
+    true_shift = 284.20 - raw_cc  # +0.30 eV; 284.20 is outside default [284.4, 285.2]
+    # Nb 3d5/2 at 207.15 + (284.20 - 284.80) = 206.55 eV on the 284.20 scale
+    ynb = (
+        500.0
+        + area_pseudo_voigt(be_nb, 206.55 - true_shift, 1.2, 6000.0, 0.25)
+        + area_pseudo_voigt(be_nb, 206.55 + 2.74 - true_shift, 1.2, 4000.0, 0.25)
+    )
+    lib = load_xps_library()
+    lib.target_be_eV = 284.20
+    bundle = fit_dataset(
+        {"C1s": Spectrum("C1s", "C1s", be_c, yc), "Nb3d": Spectrum("Nb3d", "Nb3d", be_nb, ynb)},
+        lib,
+        auto_charge_correct=True,
+        forced_models={"C1s": "C1s_4peak"},
+    )
+    assert bundle["charge_calibration"]["shift_eV"] == pytest.approx(true_shift, abs=0.03)
+    assert bundle["regions"]["C1s"].selected_model == "C1s_4peak"
+    assert bundle["regions"]["C1s"].states[0].main_center_eV == pytest.approx(284.20, abs=0.03)
+    assert bundle["regions"]["Nb3d"].states[0].main_center_eV == pytest.approx(206.55, abs=0.04)
+
+
+def test_read_excel_header_index_column_and_duplicate_sheets(tmp_path):
+    from openpyxl import Workbook
+    from hdw_science.xps.io import read_excel
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "C1s Scan"
+    ws.append(["Index", "Binding Energy (eV)", "Intensity (CPS)"])
+    for i, be_v in enumerate(np.linspace(280.0, 294.0, 60), start=1):
+        ws.append([i, float(be_v), float(1000.0 + 50.0 * i)])
+
+    ws_dup = wb.create_sheet("C1s Peak Table")
+    ws_dup.append(["BE", "CPS"])
+    for be_v in np.linspace(282.0, 290.0, 25):
+        ws_dup.append([float(be_v), 10.0])
+
+    ws_nohdr = wb.create_sheet("O1s Scan")
+    for i, be_v in enumerate(np.linspace(527.0, 536.0, 40), start=1):
+        ws_nohdr.append([i, float(be_v), float(2000.0 + i)])
+
+    xlsx = tmp_path / "xps_sample.xlsx"
+    wb.save(xlsx)
+    loaded = read_excel(xlsx)
+    assert set(loaded) == {"C1s", "O1s"}
+    assert loaded["C1s"].name == "C1s Scan"
+    assert loaded["C1s"].be_eV[0] == pytest.approx(280.0)
+    assert loaded["C1s"].be_eV[-1] == pytest.approx(294.0)
+    assert loaded["O1s"].be_eV[0] == pytest.approx(527.0)
+    assert loaded["O1s"].be_eV[-1] == pytest.approx(536.0)
+
+
+def test_load_xps_source_vgd_numbered_files_not_skipped(tmp_path, monkeypatch):
+    from hdw_science.xps import io as xps_io
+
+    (tmp_path / "Sample_C1s_1.VGD").write_bytes(b"dummy")
+    (tmp_path / "Sample_O1s_1.VGD").write_bytes(b"dummy")
+
+    def fake_read_vgd(path):
+        name = Path(path).stem
+        return Spectrum(name=name, region_key=classify_region(name),
+                        be_eV=np.linspace(280.0, 290.0, 30), intensity=np.ones(30),
+                        pre_shifted=False)
+
+    monkeypatch.setattr(xps_io, "read_vgd", fake_read_vgd)
+    loaded = xps_io.load_xps_source(tmp_path)
+    assert set(loaded) == {"C1s", "O1s"}

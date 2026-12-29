@@ -4,15 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hydrogen-data-workbench"
-version = "2.0.0"
+version = "2.0.1"
 readme = "README.md"
 requires-python = ">=3.10"
 dynamic = ["dependencies"]
 
 [project.optional-dependencies]
-xps = ["scipy>=1.10", "olefile>=0.47", "xlrd>=2"]
+# Core XPS dependencies (scipy, olefile, xlrd) are included in base dependencies;
+# keep the [xps] extra as a compatibility alias.
+xps = []
 xrd = ["PyCifRW>=4.4"]
-all = ["PyCifRW>=4.4", "olefile>=0.47", "xlrd>=2"]
+all = ["PyCifRW>=4.4"]
 dev = ["pytest>=8,<10", "pyinstaller>=6,<7", "build"]
 
 [project.gui-scripts]

@@ -124,3 +124,33 @@ def test_calibration_persists_only_accepted_stages(tmp_path, key):
     assert all(isinstance(s["accepted"], bool) and np.isfinite(s["Rwp"]) for s in steps)
     scores = [s["Rwp"] for s in steps if s["accepted"]]
     assert scores == sorted(scores, reverse=True)
+
+
+def test_controller_calibrate_succeeds_when_optional_step_rolls_back(tmp_path):
+    import json
+    import sys
+    import numpy as np
+    from hdw_science.xrd import gsas
+    from hdw_science.resources import resource
+    from controllers import xrd_controller as xrd
+
+    cif = resource("phases", "cif", xrd.builtins()["LaB6"])
+    project = gsas.load().G2Project(newgpx=str(tmp_path / "std.gpx"))
+    phase = project.add_phase(str(cif), phasename="LaB6")
+    hist = project.add_simulated_powder_histogram("std", str(INSTPRM), 25.0, 120.0, Tstep=0.02, phases=[phase])
+    hap = phase.data["Histograms"][hist.name]
+    hap["Size"][1][0], hap["Mustrain"][1][0] = 100.0, 0.0
+    project.data["Controls"]["data"]["max cyc"] = 0
+    project.do_refinements([{}])
+    hist = project.histograms()[0]
+    x = np.asarray(hist.getdata("x"), float)
+    calc = np.asarray(hist.getdata("ycalc"), float)
+    y = np.random.default_rng(0).poisson(np.maximum(calc - calc.min(), 0) + 200.0)
+    pattern = tmp_path / "std.xye"
+    np.savetxt(pattern, np.c_[x, y, np.sqrt(y)], fmt="%.4f")
+
+    dest = xrd.calibrate(pattern, tmp_path, "lab6_cal", "LaB6", "", {"python": sys.executable, "configured": ""})
+    assert dest.is_file() and dest.stat().st_size > 0
+    rep = json.loads(dest.with_suffix(".calibration.json").read_text(encoding="utf-8"))
+    assert rep["steps"][0]["accepted"] and rep["final_Rwp"] is not None
+    assert rep["refine_displacement"] is False

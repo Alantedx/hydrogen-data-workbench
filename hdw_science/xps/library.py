@@ -55,6 +55,7 @@ class XPSLibrary:
     charge_component: str
     target_be_eV: float
     regions: dict[str, RegionPreset] = field(default_factory=dict)
+    base_target_be_eV: float = 284.80
 
 
 from ..resources import resource
@@ -109,9 +110,11 @@ def load_xps_library(path: str | Path | None = None) -> XPSLibrary:
             caveat=str(rd.get("caveat", "")),
         )
 
+    base_ref = float(cref.get("target_be_eV", 284.80))
     return XPSLibrary(
         charge_region=str(cref.get("region", "C1s")),
         charge_component=str(cref.get("component", "C-C/C-H")),
-        target_be_eV=float(cref.get("target_be_eV", 284.80)),
+        target_be_eV=base_ref,
         regions=regions,
+        base_target_be_eV=base_ref,
     )

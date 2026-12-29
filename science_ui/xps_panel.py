@@ -31,8 +31,8 @@ class XpsPanel(QWidget):
         form.addRow(self.table)
 
     def set_charge(self, i):
-        self.energy.setRange(*((270,300) if not i else (-50,50)))
-        self.energy.setValue(284.8 if not i else 0)
+        self.energy.setRange(*((283.0, 286.5) if not i else (-50.0, 50.0)))
+        self.energy.setValue(284.8 if not i else 0.0)
         self.energy.setEnabled(i != 2)
 
     def choose(self):
@@ -78,8 +78,6 @@ class XpsPanel(QWidget):
             if model.currentIndex() > 0:
                 models[key] = model.currentText()
         mode = ["auto","manual","none"][self.charge.currentIndex()]
-        if mode == "auto" and "C1s" in models:
-            raise ValueError("自动校正需要自动选择 C 1s 模型")
         bg = [None,"smart_shirley","linear"][self.background.currentIndex()]
         energy = self.energy.value()
         return lambda: xps_controller.fit(selected,root,name,mode,energy,

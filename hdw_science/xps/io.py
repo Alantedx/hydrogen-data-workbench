@@ -99,7 +99,14 @@ def read_vgd(vgd_path: str | Path, xml_path: str | Path | None = None) -> Spectr
     order = np.argsort(be)
     stem = vgd_path.stem
     m_ver = re.match(r"^(.+?)_(\d+)$", stem)
-    clean_name = m_ver.group(1) if m_ver else stem
+    has_base_sibling = False
+    if m_ver and vgd_path.parent.is_dir():
+        base_cf = m_ver.group(1).casefold()
+        has_base_sibling = any(
+            f.is_file() and f.suffix.lower() == ".vgd" and f.stem.casefold() == base_cf
+            for f in vgd_path.parent.iterdir()
+        )
+    clean_name = m_ver.group(1) if has_base_sibling else stem
     return Spectrum(
         name=clean_name,
         region_key=classify_region(clean_name),
@@ -108,8 +115,8 @@ def read_vgd(vgd_path: str | Path, xml_path: str | Path | None = None) -> Spectr
         unit="CPS",
         photon_energy_eV=hv,
         source_path=str(vgd_path),
-        pre_shifted=bool(m_ver),
-        meta={"variant_suffix": m_ver.group(2) if m_ver else None, "xml_used": xml.is_file()},
+        pre_shifted=has_base_sibling,
+        meta={"variant_suffix": m_ver.group(2) if has_base_sibling else None, "xml_used": xml.is_file()},
     )
 
 
@@ -153,11 +160,46 @@ def read_excel(xlsx_path: str | Path, *, bounded=False) -> dict[str, Spectrum]:
         finally:
             wb.close()
 
-    for sname, rows in sheets:
-        rkey = classify_region(sname)
-        if rkey is None:
-            continue
-        xs, ys = [], []
+    def _extract_sheet_xy(rows):
+        be_col = int_col = None
+        be_pat = re.compile(r"\b(be|binding\s*energy|e\s*\(ev\))\b|结合能", re.I)
+        int_pat = re.compile(r"\b(cps|counts?|intensity|raw)\b|强度|计数", re.I)
+        for row in rows[:30]:
+            b_idx = i_idx = None
+            for c_idx, cell in enumerate(row):
+                if not isinstance(cell, str):
+                    continue
+                txt = cell.strip()
+                if not txt:
+                    continue
+                if b_idx is None and be_pat.search(txt):
+                    b_idx = c_idx
+                elif i_idx is None and int_pat.search(txt):
+                    i_idx = c_idx
+            if b_idx is not None and i_idx is not None and b_idx != i_idx:
+                be_col, int_col = b_idx, i_idx
+                break
+
+        if be_col is not None and int_col is not None:
+            xs, ys = [], []
+            for row in rows:
+                if len(row) <= max(be_col, int_col):
+                    continue
+                c_x, c_y = row[be_col], row[int_col]
+                if isinstance(c_x, bool) or isinstance(c_y, bool):
+                    continue
+                try:
+                    vx, vy = float(c_x), float(c_y)
+                except (TypeError, ValueError):
+                    continue
+                if np.isfinite(vx) and np.isfinite(vy) and -30.0 <= vx <= 1490.0:
+                    xs.append(vx)
+                    ys.append(vy)
+            if len(xs) >= 20:
+                return xs, ys
+
+        # Fallback: extract numeric rows and guard against a leading 0/1-based row-index column
+        num_rows = []
         for row in rows:
             nums = []
             for cell in row:
@@ -170,12 +212,37 @@ def read_excel(xlsx_path: str | Path, *, bounded=False) -> dict[str, Spectrum]:
                     break
                 if np.isfinite(v):
                     nums.append(v)
-                if len(nums) == 2:
+                if len(nums) == 3:
                     break
-            if len(nums) == 2 and -30.0 <= nums[0] <= 1490.0:
+            if len(nums) >= 2:
+                num_rows.append(nums)
+
+        if len(num_rows) >= 20 and all(len(r) >= 3 for r in num_rows):
+            col0 = np.asarray([r[0] for r in num_rows], dtype=float)
+            col1 = np.asarray([r[1] for r in num_rows], dtype=float)
+            if (col0[0] in (0.0, 1.0)
+                    and np.allclose(np.diff(col0), 1.0)
+                    and np.all((col1 >= -30.0) & (col1 <= 1490.0))):
+                return col1.tolist(), [r[2] for r in num_rows]
+
+        xs, ys = [], []
+        for nums in num_rows:
+            if -30.0 <= nums[0] <= 1490.0:
                 xs.append(nums[0])
                 ys.append(nums[1])
+        return xs, ys
+
+    scores: dict[str, tuple[bool, int]] = {}
+    secondary_pat = re.compile(r"peak|table|summary|param|fit|info", re.I)
+    for sname, rows in sheets:
+        rkey = classify_region(sname)
+        if rkey is None:
+            continue
+        xs, ys = _extract_sheet_xy(rows)
         if len(xs) >= 20:
+            score = (not bool(secondary_pat.search(sname)), len(xs))
+            if rkey in scores and score <= scores[rkey]:
+                continue
             be = np.asarray(xs, dtype=float)
             inten = np.asarray(ys, dtype=float)
             order = np.argsort(be)
@@ -188,6 +255,7 @@ def read_excel(xlsx_path: str | Path, *, bounded=False) -> dict[str, Spectrum]:
                 source_path=f"{xlsx_path}#{sname}",
                 pre_shifted=False,
             )
+            scores[rkey] = score
     return out
 
 
@@ -255,13 +323,18 @@ def load_xps_source(source: str | Path, variant: str | None = None, *, bounded=F
 
     out: dict[str, Spectrum] = {}
     if vgds:
+        base_stems = {vf.stem.casefold() for vf in vgds if not re.match(r"^(.+?)_(\d+)$", vf.stem)}
+        selected_vgds = []
         for vf in vgds:
             m_ver = re.match(r"^(.+?)_(\d+)$", vf.stem)
-            ver = m_ver.group(2) if m_ver else None
-            if ver != variant:
-                continue
+            ver = m_ver.group(2) if (m_ver and m_ver.group(1).casefold() in base_stems) else None
+            if ver == variant:
+                selected_vgds.append(vf)
+        if not selected_vgds and variant is None:
+            selected_vgds = vgds
+        for vf in selected_vgds:
             sp = read_vgd(vf)
-            if sp.region_key:
+            if sp.region_key and sp.region_key not in out:
                 out[sp.region_key] = sp
         return out
 

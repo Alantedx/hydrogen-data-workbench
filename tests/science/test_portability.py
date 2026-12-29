@@ -9,6 +9,25 @@ from hdw_science.resources import temporary, resource
 from controllers import xrd_controller as xrd
 
 
+@pytest.mark.parametrize("profile", [False, True])
+def test_zero_is_not_profile_calibration(tmp_path, monkeypatch, profile):
+    path = tmp_path/"std.xy"
+    path.write_text("10 100\n11 120\n")
+    def run(job):
+        job["output"].write_text("synthetic")
+        return {"steps": [dict(step=k, accepted=ok, Rwp=5.0) for k,ok in
+                [("scale+background",True), ("zero",True), ("U,V,W",profile),
+                 ("X,Y",False), ("SH/L",False)]]}
+    monkeypatch.setattr(xrd,"run",run)
+    args = path,tmp_path,"cal","Si","",{}
+    if profile:
+        assert xrd.calibrate(*args).is_file()
+    else:
+        with pytest.raises(RuntimeError, match="核心步骤"):
+            xrd.calibrate(*args)
+        assert not (tmp_path/"cal").exists()
+
+
 def test_missing_backend_dialog(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM","offscreen")
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -29,6 +48,7 @@ def test_missing_backend_dialog(monkeypatch):
 
 def test_frozen_python_avoids_store_alias(monkeypatch,tmp_path):
     from hdw_science.xrd import backend_runner
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "empty_home"))
     monkeypatch.setattr(sys,"frozen",True,raising=False)
     monkeypatch.setattr(sys,"platform","win32")
     paths = {"python":str(tmp_path/"python.exe"),"python3":str(tmp_path/"WindowsApps"/"python3.exe")}
@@ -36,6 +56,222 @@ def test_frozen_python_avoids_store_alias(monkeypatch,tmp_path):
     assert backend_runner.default_python()==paths["python"]
     del paths["python"]
     assert backend_runner.default_python() is None
+
+
+def test_default_python_prefers_managed_hdw_gsas(monkeypatch, tmp_path):
+    from hdw_science.xrd import backend_runner
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    sub = "Scripts/python.exe" if sys.platform == "win32" else "bin/python"
+    managed = tmp_path / ".hdw-gsas" / "env" / sub
+    managed.parent.mkdir(parents=True)
+    managed.write_text("", encoding="utf-8")
+    assert backend_runner.default_python() == str(managed)
+
+
+def test_gsas_load_discovers_sibling_directory(monkeypatch, tmp_path):
+    monkeypatch.delitem(sys.modules, "GSASII.GSASIIscriptable", raising=False)
+    monkeypatch.delenv("GSASII_PATH", raising=False)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    fake_py = tmp_path / "env" / "Scripts" / "python.exe"
+    fake_py.parent.mkdir(parents=True)
+    fake_py.write_text("", encoding="utf-8")
+    gsas_dir = tmp_path / "GSAS-II" / "GSASII"
+    gsas_dir.mkdir(parents=True)
+    (gsas_dir / "GSASIIscriptable.py").touch()
+    monkeypatch.setattr(sys, "executable", str(fake_py))
+
+    calls = []
+    def fake_import(name):
+        calls.append(sys.path[0])
+        if sys.path[0] == str(tmp_path / "GSAS-II"):
+            return MagicMock()
+        raise ImportError(name)
+
+    monkeypatch.setattr(gsas, "import_module", fake_import)
+    gsas.load()
+    assert str(tmp_path / "GSAS-II") in calls
+
+
+def test_xrd_controller_calibrate_accepts_optional_tail_rollback(monkeypatch, tmp_path):
+    pat = tmp_path / "std.xy"
+    x = np.linspace(20.0, 90.0, 351)
+    np.savetxt(pat, np.c_[x, 100.0 + np.ones_like(x)])
+
+    def fake_run_ok(req, **kw):
+        Path(req["output"]).write_text("Type:PXC\nLam1:1.540593\nLam2:1.544414\n", encoding="utf-8")
+        return {
+            "steps": [
+                {"step": "scale+background", "accepted": True, "Rwp": 9.0, "GOF": 1.3},
+                {"step": "zero", "accepted": True, "Rwp": 8.0, "GOF": 1.2},
+                {"step": "U,V,W", "accepted": True, "Rwp": 7.1, "GOF": 1.05},
+                {"step": "X,Y", "accepted": True, "Rwp": 7.0, "GOF": 1.02},
+                {"step": "SH/L", "accepted": False, "Rwp": 7.01, "GOF": 1.03, "error": "Rwp 恶化"},
+            ]
+        }
+
+    monkeypatch.setattr(xrd, "run", fake_run_ok)
+    dest = xrd.calibrate(pat, tmp_path, "lab6_cal", "LaB6", "", {})
+    assert dest.is_file()
+
+    def fake_run_fail(req, **kw):
+        return {
+            "steps": [
+                {"step": "scale+background", "accepted": True, "Rwp": 9.0, "GOF": 1.3},
+                {"step": "zero", "accepted": False, "Rwp": 9.5, "GOF": 1.4, "error": "Rwp 恶化"},
+                {"step": "U,V,W", "accepted": False, "Rwp": 9.6, "GOF": 1.4, "error": "Rwp 恶化"},
+                {"step": "X,Y", "accepted": False, "Rwp": 9.7, "GOF": 1.5, "error": "Rwp 恶化"},
+                {"step": "SH/L", "accepted": False, "Rwp": 9.8, "GOF": 1.5, "error": "Rwp 恶化"},
+            ]
+        }
+
+    monkeypatch.setattr(xrd, "run", fake_run_fail)
+    with pytest.raises(RuntimeError, match="核心步骤未收敛"):
+        xrd.calibrate(pat, tmp_path, "lab6_fail", "LaB6", "", {})
+    assert not (tmp_path / "lab6_fail").exists()
+
+
+def test_xrd_controller_pref_ori_and_refine_range_passthrough(tmp_path):
+    x = np.linspace(20.0, 90.0, 351)
+    p = tmp_path / "input.xy"
+    np.savetxt(p, np.c_[x, 100.0 + x])
+    msg = xrd.refine(
+        p, tmp_path, "demo_po",
+        dict(
+            target="Cu", wavelengths=[1.540593, 1.544414], range=[20, 90], step=0.2,
+            instrument="", standard="", phases={"Mg": None}, pref_ori={"Mg": [0, 0, 1]},
+            refine_range=[25.0, 80.0], background_terms=8, mode="auto", uiso=False,
+        ),
+        {}, check_only=True,
+    )
+    assert "预检通过" in msg
+
+    with pytest.raises(ValueError, match="超出数据范围"):
+        xrd.refine(
+            p, tmp_path, "demo_bad_rng",
+            dict(
+                target="Cu", wavelengths=[1.540593, 1.544414], range=[20, 90], step=0.2,
+                instrument="", standard="", phases={"Mg": None}, refine_range=[10.0, 80.0],
+                mode="auto", uiso=False,
+            ),
+            {}, check_only=True,
+        )
+
+
+def test_origin_export_nan_safe_residual_and_bragg(tmp_path, monkeypatch):
+    import pandas as pd
+    from hdw_science.models import Result
+    from science_export import origin as science_origin
+
+    created_pages = []
+    written_data = []
+
+    class FakeCol:
+        Type = 0
+
+    class FakeCols:
+        def Item(self, idx):
+            return FakeCol()
+
+    class FakeSheet:
+        Cols = 0
+        Columns = FakeCols()
+        def SetData(self, rows, r0, c0):
+            written_data.append(rows)
+            return True
+
+    class FakeDataRange:
+        def Add(self, *args):
+            pass
+
+    class FakeDataPlots:
+        def Add(self, *args):
+            pass
+
+    class FakeLayer:
+        DataPlots = FakeDataPlots()
+        def Execute(self, cmd):
+            pass
+
+    class FakeApp:
+        def CreatePage(self, ptype, name, *rest):
+            created_pages.append((ptype, name))
+            return name
+        def FindWorksheet(self, name):
+            return FakeSheet()
+        def FindGraphLayer(self, name):
+            return FakeLayer()
+        def NewDataRange(self):
+            return FakeDataRange()
+        def Execute(self, cmd):
+            pass
+        def Save(self, path):
+            Path(path).write_bytes(b"OPJU")
+
+    class FakePlotter:
+        available = True
+        error_msg = ""
+        _app = FakeApp()
+        def _start_fresh_origin_project(self):
+            pass
+        def _apply_activation_point_style(self, *a):
+            pass
+        def _apply_activation_fit_style(self, *a):
+            pass
+        def _apply_legend_labels(self, *a):
+            pass
+        def close(self):
+            pass
+
+    monkeypatch.setattr(science_origin, "OriginPlotter", FakePlotter)
+    (tmp_path / "demo_reflections.csv").write_text("phase,two_theta_deg\nMg,36.6\n", encoding="utf-8")
+    frame = pd.DataFrame({
+        "two_theta_deg": [20.0, 21.0],
+        "yobs": [100.0, 110.0],
+        "ycalc": [np.nan, 108.0],
+        "background": [np.nan, 50.0],
+        "obs_minus_calc": [np.nan, 2.0],
+    })
+    res = Result("xrd", tmp_path, {"sample_id": "demo"}, {"XRD": frame})
+    out = science_origin.write(res, tmp_path / "demo.opju")
+    assert out.is_file()
+    # NaN entries must be converted to None for COM SetData safety.
+    assert written_data[0][0][2] is None
+    page_names = [name for _, name in created_pages]
+    assert "XRD" in page_names and "XRDFig" in page_names and "XRDRes" in page_names and "Bragg" in page_names
+
+
+def test_spectrum_view_reopen_root_and_status_label_ownership(monkeypatch, tmp_path):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    import pandas as pd
+    from hdw_science.models import Result
+    from qt_workbench import MainWindow, QApplication, XPS, XRD
+
+    app = QApplication.instance() or QApplication([])
+    w = MainWindow()
+    orig_parent = w.status_label.parent()
+    w.category_combo.setCurrentText(XPS)
+    assert w.status_label.parent() is orig_parent
+    sample_dir = tmp_path / "old_sample"
+    sample_dir.mkdir()
+    res = Result(
+        "xps",
+        sample_dir,
+        {
+            "sample_id": "old_sample",
+            "charge_calibration": {"shift_eV": 0.0},
+            "regions": {},
+        },
+        {"Survey": pd.DataFrame({"BE_eV": [100.0, 200.0], "cps": [10.0, 20.0]})},
+    )
+    w.science.opened(res)
+    assert Path(w.science.root.text()) == tmp_path
+    w.category_combo.setCurrentText(XRD)
+    app.processEvents()
+    assert w.status_label.parent() is orig_parent
+    w.category_combo.setCurrentText("吸氢")
+    app.processEvents()
+    assert w.status_label.parent() is orig_parent
+    w.close()
 
 
 def test_portable_resources(tmp_path,monkeypatch):

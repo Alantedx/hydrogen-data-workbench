@@ -259,6 +259,7 @@ class MainWindow(QMainWindow):
         self.output_card = self._build_output_card()
         layout.addWidget(self.preview_card, 1)
         layout.addWidget(self.output_card)
+        layout.addWidget(self.status_label)
         self.center_layout = layout
         self.science = None
         container.setWidget(inner)
@@ -423,8 +424,6 @@ class MainWindow(QMainWindow):
         r3.addWidget(self.btn_pct)
         r3.addStretch(1)
         layout.addLayout(r3)
-
-        layout.addWidget(self.status_label)
 
         return _make_card("输出", content)
 
@@ -804,8 +803,6 @@ class MainWindow(QMainWindow):
                 self.center_layout.insertWidget(3, self.science, 1)
                 apply_style(self, self._dark)
             self.output_card.setVisible(not science)
-            if not science:
-                self.output_card.layout().addWidget(self.status_label)
         if text not in jobs.BASIC or getattr(self, "_special", None) or not getattr(self,"blocks",[]):
             self._clear_data()
         else:

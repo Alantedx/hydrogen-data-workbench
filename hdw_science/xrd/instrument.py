@@ -23,7 +23,8 @@ def calibrate_instrument(data_file: str | Path, standard_cif: str | Path, standa
                          start_instprm: str | Path, out_instprm: str | Path,
                          library: dict[str, PhaseEntry], refine_range_deg=None,
                          background_terms: int = 6, fmthint: str | None = None,
-                         workdir: str | Path | None = None, verbose: bool = False) -> dict:
+                         workdir: str | Path | None = None, verbose: bool = False,
+                         refine_displacement: bool = False) -> dict:
     entry = library.get(standard_key)
     if entry is None or entry.role != "standard":
         raise PhaseCheckError(f"'{standard_key}' 不是物相库中登记的标样")
@@ -46,11 +47,16 @@ def calibrate_instrument(data_file: str | Path, standard_cif: str | Path, standa
 
     sample = hist.data["Sample Parameters"]
     disp = "Shift" if "Shift" in sample else "DisplaceX"
+    if refine_displacement:
+        zero_step = ("zero+displacement", {"set": {"Instrument Parameters": ["Zero"],
+                                                   "Sample Parameters": [disp]}})
+    else:
+        # Refine instrument Zero only by default to avoid >95% Zero/Shift collinearity on a single scan.
+        zero_step = ("zero", {"set": {"Instrument Parameters": ["Zero"]}})
     steps = [
         ("scale+background", {"set": {"Background": {"no. coeffs": background_terms, "refine": True},
                                       "Sample Parameters": ["Scale"]}}),
-        ("zero+displacement", {"set": {"Instrument Parameters": ["Zero"],
-                                       "Sample Parameters": [disp]}}),
+        zero_step,
         ("U,V,W", {"set": {"Instrument Parameters": ["U", "V", "W"]}}),
         ("X,Y", {"set": {"Instrument Parameters": ["X", "Y"]}}),
         ("SH/L", {"set": {"Instrument Parameters": ["SH/L"]}}),
@@ -65,7 +71,7 @@ def calibrate_instrument(data_file: str | Path, standard_cif: str | Path, standa
         try:
             gpx.do_refinements([ref])
             rv = gpx.data["Covariance"]["data"].get("Rvals", {})
-            ok = (not rv.get("Aborted") and rv.get("Rwp") is not None
+            ok = (not rv.get("Aborted") and rv.get("converged", True) and rv.get("Rwp") is not None
                   and math.isfinite(rv["Rwp"]) and (prev is None or rv["Rwp"] <= prev))
             if not ok:
                 reason = "后端未返回有效 Rwp" if rv.get("Rwp") is None else "Rwp 恶化或精修中止"
@@ -81,14 +87,20 @@ def calibrate_instrument(data_file: str | Path, standard_cif: str | Path, standa
     gsas.write_instprm(str(out_instprm), hist)
 
     inst = hist.data["Instrument Parameters"][0]
+    accepted = [s for s in log if s["accepted"]]
+    rolled_back = [s["step"] for s in log if not s["accepted"]]
     summary = {
         "standard": standard_key,
         "data_file": Path(data_file).name,
         "standard_cif": Path(standard_cif).name,
         "lattice_fixed_from_cif": True,
+        "refine_displacement": bool(refine_displacement),
         "wavelength_A": instprm_wavelengths(read_instprm(out_instprm)),
         "profile": {k: float(inst[k][1]) for k in ("Zero", "U", "V", "W", "X", "Y", "SH/L") if k in inst},
         "units": {"U,V,W": "centideg^2", "X,Y": "centideg", "Zero": "deg 2theta"},
+        "final_Rwp": accepted[-1]["Rwp"] if accepted else None,
+        "final_GOF": accepted[-1]["GOF"] if accepted else None,
+        "rolled_back_steps": rolled_back,
         "steps": log,
         "warnings": warnings,
         "out_instprm": Path(out_instprm).name,

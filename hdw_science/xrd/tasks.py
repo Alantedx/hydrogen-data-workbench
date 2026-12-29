@@ -9,8 +9,14 @@ def execute(job):
     out = Path(job["output"])
     if job["action"] == "calibrate":
         from .instrument import calibrate_instrument
-        return calibrate_instrument(job["data"], job["cif"], job["key"],job["instrument"],
-                                    out,lib,workdir=Path.cwd())
+        return calibrate_instrument(
+            job["data"], job["cif"], job["key"], job["instrument"],
+            out, lib,
+            refine_range_deg=job.get("refine_range_deg"),
+            background_terms=int(job.get("background_terms", 6)),
+            refine_displacement=bool(job.get("refine_displacement", False)),
+            workdir=Path.cwd(),
+        )
     from .engine import refine_sample
     from .report import summarize
     cfg = load_sample(job["sample"])

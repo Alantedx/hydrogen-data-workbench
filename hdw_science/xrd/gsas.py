@@ -15,7 +15,15 @@ def load(verbose=False, configured=""):
         cached.SetPrintLevel("all" if verbose else "none")
         return cached
     errors = []
-    for path in (os.getenv("GSASII_PATH", ""), None, configured):
+    candidates = [os.getenv("GSASII_PATH", ""), None, configured]
+    # Auto-detect sibling GSAS-II folder created by setup_gsas.py (<dest>/env/... alongside <dest>/GSAS-II)
+    try:
+        sibling = Path(sys.executable).resolve().parents[2] / "GSAS-II"
+        if (sibling / "GSASII" / "GSASIIscriptable.py").is_file():
+            candidates.append(str(sibling))
+    except IndexError:
+        pass
+    for path in candidates:
         if path == "":
             continue
         original = sys.path[:]
