@@ -14,7 +14,11 @@ import math
 import random
 import subprocess
 import time
-import winreg
+import os
+try:
+    import winreg
+except ImportError:
+    winreg = None
 from pathlib import Path
 
 import pandas as pd
@@ -80,6 +84,8 @@ class OriginCurve:
 
 def _find_origin_exe() -> str | None:
     """Auto-detect Origin installation from registry, then filesystem fallback."""
+    if winreg is None:
+        return None
     # 1. Try registry
     for subkey in [
         r"SOFTWARE\OriginLab\Origin",
@@ -100,17 +106,16 @@ def _find_origin_exe() -> str | None:
                 continue
 
     # 2. Filesystem fallback: common install paths
-    for prefix in [
-        Path(r"C:\Program Files\OriginLab"),
-        Path(r"C:\Program Files (x86)\OriginLab"),
-    ]:
+    for key in ("ProgramFiles", "ProgramFiles(x86)"):
+        if not os.environ.get(key):
+            continue
+        prefix = Path(os.environ[key]) / "OriginLab"
         for version in ["2023", "2022", "2021"]:
             exe = prefix / f"Origin{version}" / "Origin64.exe"
             if exe.exists():
                 return str(exe)
 
     # 3. Environment variable
-    import os
     env_path = os.environ.get("ORIGIN_EXE")
     if env_path and Path(env_path).exists():
         return env_path

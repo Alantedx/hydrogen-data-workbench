@@ -1,0 +1,23 @@
+data_Mg_TESTONLY
+# ---------------------------------------------------------------
+# TEST FIXTURE ONLY. Approximate textbook values used to generate
+# and refine SYNTHETIC patterns in the test-suite. Do NOT use for
+# real refinements -- supply your own verified CIF (ICSD/COD).
+# ---------------------------------------------------------------
+_cell_length_a 3.2094
+_cell_length_b 3.2094
+_cell_length_c 5.2108
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 120
+_symmetry_space_group_name_H-M 'P 63/m m c'
+_space_group_IT_number 194
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_U_iso_or_equiv
+Mg1 Mg 0.33333 0.66667 0.25 1.0 0.010

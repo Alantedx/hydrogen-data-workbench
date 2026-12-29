@@ -14,6 +14,13 @@ from origin_plotter import (
 )
 
 
+@pytest.fixture(autouse=True)
+def registry(monkeypatch):
+    import origin_plotter
+    if origin_plotter.winreg is None:
+        monkeypatch.setattr(origin_plotter, "winreg", MagicMock())
+
+
 class TestFindOriginExe:
     @patch("origin_plotter.winreg.CloseKey")
     @patch("origin_plotter.winreg.OpenKey")
@@ -67,7 +74,10 @@ class TestOriginPlotterUnavailable:
         mock_app = MagicMock()
         mock_app.AppVersion = "2021"
 
-        with patch("origin_plotter._find_origin_exe", return_value=r"C:\Origin\Origin64.exe"):
+        client = MagicMock()
+        with patch.dict("sys.modules", {"pythoncom": MagicMock(), "win32com": SimpleNamespace(client=client),
+                                        "win32com.client": client}), patch(
+                "origin_plotter._find_origin_exe", return_value="Origin64.exe"):
             with patch("win32com.client.Dispatch", return_value=mock_app) as dispatch:
                 with patch("origin_plotter.subprocess.Popen") as popen:
                     with patch("pythoncom.CoInitialize"):

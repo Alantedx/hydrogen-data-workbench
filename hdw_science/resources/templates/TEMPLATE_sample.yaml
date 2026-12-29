@@ -1,0 +1,14 @@
+sample_id: synthetic
+data_file: pattern.xy
+instprm: CuKa12_start.instprm
+conditions:
+  target: Cu
+  wavelength_A: [1.540593, 1.544414]
+  two_theta_range_deg: [20, 90]
+  step_deg: 0.02
+  instrument_standard: null
+phases:
+  - name: Mg
+    cif: Mg_COD9012434.cif
+strategy:
+  size_strain: auto

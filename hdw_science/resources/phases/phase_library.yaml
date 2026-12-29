@@ -1,0 +1,82 @@
+# 物相库：只登记"身份"信息（空间群），不含晶格参数/原子坐标。
+# 晶格参数与原子位置一律来自你核对过的 CIF（ICSD / COD / 文献），放在 phases/cif/ 下。
+# 程序会用 sg_number / sg_hm 核对 CIF，防止放错文件。
+phases:
+  Mg:
+    label: "Mg (hcp)"
+    sg_number: 194
+    sg_hm: "P 63/m m c"
+    role: sample
+  MgH2_beta:
+    label: "beta-MgH2 (rutile type)"
+    sg_number: 136
+    sg_hm: "P 42/m n m"
+    role: sample
+    notes: "常见择优取向轴可在样品 YAML 中用 pref_ori_axis 指定，需依据实际谱图判断"
+  MgH2_gamma:
+    label: "gamma-MgH2 (alpha-PbO2 type, metastable)"
+    sg_number: 60
+    sg_hm: "P b c n"
+    role: sample
+    notes: "高能球磨或高压条件下可能出现"
+  MgO:
+    label: "MgO (rock salt)"
+    sg_number: 225
+    sg_hm: "F m -3 m"
+    aliases: ["F m 3 m"]
+    role: impurity
+  Mg_OH_2:
+    label: "Mg(OH)2 (brucite)"
+    sg_number: 164
+    sg_hm: "P -3 m 1"
+    aliases: ["P -3 m", "P 3 m 1"]
+    role: impurity
+  Mg2Ni:
+    label: "Mg2Ni"
+    sg_number: 180
+    sg_hm: "P 62 2 2"
+    role: sample
+  Mg2NiH4_LT:
+    label: "Mg2NiH4 low-temperature (monoclinic)"
+    sg_number: 15
+    sg_hm: "C 1 2/c 1"
+    aliases: ["C 2/c"]
+    role: sample
+  Mg2NiH4_HT:
+    label: "Mg2NiH4 high-temperature (cubic)"
+    sg_number: 225
+    sg_hm: "F m -3 m"
+    aliases: ["F m 3 m"]
+    role: sample
+  Ni:
+    label: "Ni (fcc)"
+    sg_number: 225
+    sg_hm: "F m -3 m"
+    aliases: ["F m 3 m"]
+    role: catalyst
+  NiO:
+    label: "NiO (bunsenite, rock salt)"
+    sg_number: 225
+    sg_hm: "F m -3 m"
+    aliases: ["F m 3 m"]
+    role: catalyst
+  T_Nb2O5:
+    label: "T-Nb2O5 (orthorhombic, Kato & Tamura 1975)"
+    sg_number: 55
+    sg_hm: "P b a m"
+    role: catalyst
+    notes: "低温正交/伪六方氧化铌载体或催化剂相（纳米晶宽化时与 TT-Nb2O5 峰位完全重合）"
+  # ---- 仪器标样 ----
+  LaB6:
+    label: "LaB6 standard"
+    sg_number: 221
+    sg_hm: "P m -3 m"
+    aliases: ["P m 3 m"]
+    role: standard
+  Si:
+    label: "Si standard"
+    sg_number: 227
+    sg_hm: "F d -3 m"
+    aliases: ["F d 3 m"]
+    role: standard
+  # 需要其他催化剂相（如过渡金属氧化物、碳化物等）时，按相同格式添加。

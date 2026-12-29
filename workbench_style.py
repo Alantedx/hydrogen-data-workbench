@@ -58,7 +58,12 @@ def apply_style(window, dark):
     #Muted, #Status {{color:{muted};font-size:12px;}}
     #Chip {{background:{tint};color:{accent};border-radius:6px;padding:0 10px;}}
     #Metric, #PreviewBox {{background:{soft};border-radius:6px;color:{muted};}}
-    QPushButton, QLineEdit, QComboBox, QSpinBox {{
+    QTableCornerButton::section {{background:{soft};border:none;}}
+    QTableView::indicator:unchecked, QCheckBox::indicator:unchecked {{
+        background:{panel};border:1px solid {muted};width:14px;height:14px;border-radius:3px;}}
+    QTableView::indicator:checked, QCheckBox::indicator:checked {{
+        background:{accent};border:1px solid {accent};width:14px;height:14px;border-radius:3px;}}
+    QPushButton, QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
         background:{panel};border:1px solid {line};border-radius:5px;
         min-height:30px;padding:0 8px;}}
     QPushButton#SmallGhostBtn {{padding:0 2px;font-size:12px;}}

@@ -1,0 +1,10 @@
+include THIRD_PARTY_NOTICES.md
+include tools/setup_gsas.py
+prune tests
+prune legacy_tk
+prune backups
+prune data
+prune results
+prune results_xps
+prune samples
+global-exclude *.gpx *.raw *.rasx *.opju *.xlsx *.pyc

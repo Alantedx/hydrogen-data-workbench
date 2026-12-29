@@ -4,7 +4,7 @@ import pytest
 import app_update as u
 
 
-def release(tag="v1.10.0"):
+def release(tag="v2.1.0"):
     return dict(tag_name=tag, prerelease=False, draft=False, assets=[dict(
         name=u.EXE, size=3, digest="sha256:" + hashlib.sha256(b"abc").hexdigest(),
         browser_download_url=f"{u.RELEASES}/download/{tag}/{u.EXE}")])

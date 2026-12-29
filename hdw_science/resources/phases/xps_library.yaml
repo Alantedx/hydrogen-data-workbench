@@ -1,0 +1,260 @@
+# XPS 谱区与化学态物理约束库（面向镁基储氢及过渡金属/稀土/氮掺杂催化体系）
+# 说明：
+# 1. 所有结合能 center_eV 与范围 window_eV 均为荷电校正后（C 1s C-C = 284.80 eV）的 NIST / Moulder 手册先验区间，
+#    拟合时会自动扣除当前样品的荷电位移在原始谱上寻优，或直接在校正后能量轴上拟合。
+# 2. 双峰一律按【积分面积】锁定量子力学自旋-轨道分支比：p 轨道 2p1/2:2p3/2 = 0.5000，d 轨道 3d3/2:3d5/2 = 0.6667。
+# 3. models 列表按复杂度从低到高排列；自动拟合引擎会用 BIC + 2σ 面积显著性自动择优，防止强行拆分假价态。
+
+charge_reference:
+  region: C1s
+  component: "C-C/C-H"
+  target_be_eV: 284.80
+
+regions:
+  C1s:
+    aliases: ["C1s", "C 1s", "C1s Scan"]
+    be_range_eV: [279.0, 296.0]
+    background: smart_shirley
+    orbital_type: s
+    rsf_al_ka: 1.00
+    models:
+      - name: C1s_3peak
+        states:
+          - {label: "C-C/C-H", assignment: "外源污染碳/荷电基准", center_eV: 284.80, window_eV: [284.4, 285.2], fwhm_eV: [0.8, 2.2], eta: 0.30}
+          - {label: "C-O", assignment: "C-OH / C-O-C", center_eV: 286.30, window_eV: [285.7, 287.0], fwhm_eV: [0.9, 2.5], eta: 0.30}
+          - {label: "O-C=O/CO3", assignment: "羧基或表面碳酸盐", center_eV: 288.70, window_eV: [288.0, 290.2], fwhm_eV: [0.9, 2.8], eta: 0.30}
+      - name: C1s_4peak
+        states:
+          - {label: "C-C/C-H", assignment: "外源污染碳/荷电基准", center_eV: 284.80, window_eV: [284.4, 285.2], fwhm_eV: [0.8, 2.2], eta: 0.30}
+          - {label: "C-O", assignment: "C-OH / C-O-C", center_eV: 286.25, window_eV: [285.7, 286.9], fwhm_eV: [0.9, 2.4], eta: 0.30}
+          - {label: "C=O", assignment: "羰基 C=O", center_eV: 287.60, window_eV: [287.0, 288.3], fwhm_eV: [0.9, 2.5], eta: 0.30}
+          - {label: "O-C=O/CO3", assignment: "羧基或表面碳酸盐", center_eV: 289.00, window_eV: [288.3, 290.4], fwhm_eV: [0.9, 2.8], eta: 0.30}
+
+  O1s:
+    aliases: ["O1s", "O 1s", "O1s Scan"]
+    be_range_eV: [526.5, 537.5]
+    background: smart_shirley
+    orbital_type: s
+    rsf_al_ka: 2.93
+    caveat: "531–532 eV 组分可由表面 -OH、碳酸根或缺陷邻近氧共同贡献，不能单凭 XPS 面积比直接等同于体相氧空位浓度"
+    models:
+      - name: O1s_2peak
+        states:
+          - {label: "Lattice O2-", assignment: "晶格氧 (M-O)", center_eV: 530.10, window_eV: [529.2, 530.9], fwhm_eV: [0.8, 2.2], eta: 0.25}
+          - {label: "OH/Defect-O", assignment: "表面羟基/缺陷邻近氧/碳酸根", center_eV: 531.65, window_eV: [531.0, 532.6], fwhm_eV: [1.0, 2.8], eta: 0.25}
+      - name: O1s_3peak
+        states:
+          - {label: "Lattice O2-", assignment: "晶格氧 (M-O)", center_eV: 530.05, window_eV: [529.2, 530.8], fwhm_eV: [0.8, 2.0], eta: 0.25}
+          - {label: "OH/Defect-O", assignment: "表面羟基/缺陷邻近氧", center_eV: 531.55, window_eV: [530.9, 532.3], fwhm_eV: [1.0, 2.4], eta: 0.25}
+          - {label: "Ads-H2O/C-O", assignment: "吸附水或有机含氧物种", center_eV: 533.00, window_eV: [532.4, 534.2], fwhm_eV: [1.1, 2.8], eta: 0.25}
+
+  Mg2p:
+    aliases: ["Mg2p", "Mg 2p", "Mg2p Scan"]
+    be_range_eV: [46.0, 55.5]
+    background: smart_shirley
+    orbital_type: s   # Mg 2p 裂距 ~0.28 eV 在常规 Al Kα 下不可分辨，按单包络拟合更稳健
+    rsf_al_ka: 0.33
+    caveat: "MgH2 与表面钝化 MgO 在 Mg 2p 处化学位移接近 (~50.7–51.0 eV)，建议结合 Mg KLL 俄歇参数 α' 联合区分"
+    models:
+      - name: Mg2p_1state
+        states:
+          - {label: "Mg2+(MgO/MgH2)", assignment: "MgH2 或表面 MgO", center_eV: 50.80, window_eV: [50.1, 51.6], fwhm_eV: [0.9, 2.4], eta: 0.30}
+      - name: Mg2p_metal_oxide
+        states:
+          - {label: "Mg(0)", assignment: "金属态 Mg", center_eV: 49.60, window_eV: [49.1, 50.1], fwhm_eV: [0.7, 1.8], eta: 0.35, asym: 0.12}
+          - {label: "Mg2+(MgO/MgH2)", assignment: "MgH2 或表面 MgO", center_eV: 50.85, window_eV: [50.2, 51.5], fwhm_eV: [0.9, 2.3], eta: 0.30}
+          - {label: "Mg(OH)2/MgCO3", assignment: "表面氢氧化物/碳酸镁", center_eV: 51.70, window_eV: [51.3, 52.5], fwhm_eV: [1.0, 2.5], eta: 0.30}
+
+  Mg1s:
+    aliases: ["Mg1s", "Mg 1s", "Mg1s Scan"]
+    be_range_eV: [1299.0, 1309.5]
+    background: smart_shirley
+    orbital_type: s
+    rsf_al_ka: 11.18
+    models:
+      - name: Mg1s_1state
+        states:
+          - {label: "Mg2+(MgO/MgH2)", assignment: "MgH2 或表面 MgO", center_eV: 1304.20, window_eV: [1303.5, 1304.9], fwhm_eV: [1.1, 2.6], eta: 0.30}
+      - name: Mg1s_metal_oxide
+        states:
+          - {label: "Mg(0)", assignment: "金属态 Mg", center_eV: 1303.05, window_eV: [1302.5, 1303.5], fwhm_eV: [0.9, 2.0], eta: 0.35, asym: 0.10}
+          - {label: "Mg2+(MgO/MgH2)", assignment: "MgH2 或表面 MgO", center_eV: 1304.20, window_eV: [1303.6, 1304.8], fwhm_eV: [1.1, 2.5], eta: 0.30}
+          - {label: "Mg(OH)2/MgCO3", assignment: "表面氢氧化物/碳酸镁", center_eV: 1305.15, window_eV: [1304.7, 1306.0], fwhm_eV: [1.2, 2.6], eta: 0.30}
+
+  Nb3d:
+    aliases: ["Nb3d", "Nb 3d", "Nb3d Scan"]
+    be_range_eV: [199.0, 214.5]
+    background: smart_shirley
+    orbital_type: d
+    spin_orbit: {main_subshell: "3d5/2", partner_subshell: "3d3/2", area_ratio: 0.6666667, splitting_eV: 2.74, splitting_tol_eV: 0.0, fwhm_ratio_bounds: [1.0, 1.0]}
+    rsf_al_ka: 8.21
+    models:
+      - name: Nb3d_Nb5_only
+        states:
+          - {label: "Nb(V)", assignment: "Nb5+ (Nb2O5)", center_eV: 207.15, window_eV: [206.4, 207.9], fwhm_eV: [0.8, 2.3], eta: 0.25}
+      - name: Nb3d_Nb5_Nb4
+        states:
+          - {label: "Nb(IV)", assignment: "低价 Nb4+ (NbO2-x)", center_eV: 205.65, window_eV: [204.8, 206.3], fwhm_eV: [0.9, 2.4], eta: 0.25}
+          - {label: "Nb(V)", assignment: "Nb5+ (Nb2O5)", center_eV: 207.20, window_eV: [206.5, 207.9], fwhm_eV: [0.8, 2.2], eta: 0.25}
+      - name: Nb3d_Nb0_Nb2
+        states:
+          - {label: "Nb(0)/NbHx", assignment: "深度还原金属态 Nb0 或铌氢物种", center_eV: 202.35, window_eV: [201.6, 203.4], fwhm_eV: [0.8, 2.5], eta: 0.30, asym: 0.08}
+          - {label: "Nb(II/IV)", assignment: "亚氧化态 Nb2+/Nb4+", center_eV: 204.40, window_eV: [203.5, 206.1], fwhm_eV: [0.9, 2.8], eta: 0.25}
+      - name: Nb3d_reduced_3state
+        states:
+          - {label: "Nb(0)/NbHx", assignment: "深度还原金属态 Nb0 或铌氢物种", center_eV: 202.35, window_eV: [201.6, 203.4], fwhm_eV: [0.8, 2.5], eta: 0.30, asym: 0.08}
+          - {label: "Nb(II/IV)", assignment: "亚氧化态 Nb2+/Nb4+", center_eV: 204.35, window_eV: [203.5, 205.9], fwhm_eV: [0.9, 2.8], eta: 0.25}
+          - {label: "Nb(V)", assignment: "残余高价 Nb5+ (Nb2O5)", center_eV: 207.05, window_eV: [206.2, 208.0], fwhm_eV: [0.8, 2.5], eta: 0.25}
+
+  Ni2p:
+    aliases: ["Ni2p", "Ni 2p", "Ni2p Scan"]
+    be_range_eV: [848.0, 885.5]
+    background: smart_shirley
+    orbital_type: p
+    spin_orbit: {main_subshell: "2p3/2", partner_subshell: "2p1/2", area_ratio: 0.5000000, splitting_eV: 17.30, splitting_tol_eV: 0.25, fwhm_ratio_bounds: [1.0, 1.20]}
+    rsf_al_ka: 22.18
+    models:
+      - name: Ni2p_Ni2_only
+        states:
+          - {label: "Ni(II)", assignment: "表面氧化/氢氧化态 Ni2+", center_eV: 855.70, window_eV: [854.4, 856.8], fwhm_eV: [1.3, 3.6], eta: 0.35, splitting_eV: 17.65}
+          - {label: "Ni(II) sat.", assignment: "Ni2+ 摇起卫星峰 (shake-up)", center_eV: 861.50, window_eV: [859.8, 863.2], fwhm_eV: [2.2, 5.2], eta: 0.40, splitting_eV: 17.80, is_satellite_of: "Ni(II)"}
+      - name: Ni2p_Ni0_Ni2
+        states:
+          - {label: "Ni(0)", assignment: "金属态 Ni0 / Mg2Ni 活性镍", center_eV: 852.65, window_eV: [852.0, 853.4], fwhm_eV: [0.8, 2.2], eta: 0.35, asym: 0.12, splitting_eV: 17.27}
+          - {label: "Ni(II)", assignment: "表面钝化氧化态 Ni2+", center_eV: 855.70, window_eV: [854.4, 856.9], fwhm_eV: [1.4, 3.6], eta: 0.35, splitting_eV: 17.65}
+          - {label: "Ni(II) sat.", assignment: "Ni2+ 摇起卫星峰 (shake-up)", center_eV: 861.50, window_eV: [859.8, 863.2], fwhm_eV: [2.2, 5.2], eta: 0.40, splitting_eV: 17.80, is_satellite_of: "Ni(II)"}
+
+  Co2p:
+    aliases: ["Co2p", "Co 2p", "Co2p Scan"]
+    be_range_eV: [774.0, 808.0]
+    background: smart_shirley
+    orbital_type: p
+    spin_orbit: {main_subshell: "2p3/2", partner_subshell: "2p1/2", area_ratio: 0.5000000, splitting_eV: 15.20, splitting_tol_eV: 0.35, fwhm_ratio_bounds: [1.0, 1.20]}
+    rsf_al_ka: 19.16
+    models:
+      - name: Co2p_oxide
+        states:
+          - {label: "Co(II/III)", assignment: "氧化态钴 (CoOx)", center_eV: 780.60, window_eV: [779.6, 781.8], fwhm_eV: [1.3, 3.4], eta: 0.35, splitting_eV: 15.55}
+          - {label: "Co(II) sat.", assignment: "Co2+ 摇起卫星峰", center_eV: 786.30, window_eV: [784.8, 788.0], fwhm_eV: [2.2, 5.0], eta: 0.40, splitting_eV: 15.80, is_satellite_of: "Co(II/III)"}
+      - name: Co2p_Co0_oxide
+        states:
+          - {label: "Co(0)", assignment: "金属态 Co0", center_eV: 778.20, window_eV: [777.6, 778.9], fwhm_eV: [0.8, 2.1], eta: 0.35, asym: 0.12, splitting_eV: 15.05}
+          - {label: "Co(II/III)", assignment: "表面氧化态钴", center_eV: 780.70, window_eV: [779.7, 781.9], fwhm_eV: [1.4, 3.4], eta: 0.35, splitting_eV: 15.55}
+          - {label: "Co(II) sat.", assignment: "Co2+ 摇起卫星峰", center_eV: 786.30, window_eV: [784.8, 788.0], fwhm_eV: [2.2, 5.0], eta: 0.40, splitting_eV: 15.80, is_satellite_of: "Co(II/III)"}
+
+  Cr2p:
+    aliases: ["Cr2p", "Cr 2p", "Cr2p Scan"]
+    be_range_eV: [571.0, 592.0]
+    background: smart_shirley
+    orbital_type: p
+    spin_orbit: {main_subshell: "2p3/2", partner_subshell: "2p1/2", area_ratio: 0.5000000, splitting_eV: 9.60, splitting_tol_eV: 0.30, fwhm_ratio_bounds: [1.0, 1.15]}
+    rsf_al_ka: 11.67
+    models:
+      - name: Cr2p_Cr3
+        states:
+          - {label: "Cr(III)", assignment: "Cr3+ (Cr2O3 / Cr(OH)3)", center_eV: 576.80, window_eV: [576.0, 577.7], fwhm_eV: [1.1, 2.8], eta: 0.30, splitting_eV: 9.70}
+      - name: Cr2p_Cr0_Cr3
+        states:
+          - {label: "Cr(0)", assignment: "金属态 Cr0", center_eV: 574.30, window_eV: [573.7, 574.9], fwhm_eV: [0.8, 2.0], eta: 0.35, asym: 0.10, splitting_eV: 9.25}
+          - {label: "Cr(III)", assignment: "Cr3+ (Cr2O3 / Cr(OH)3)", center_eV: 576.85, window_eV: [576.0, 577.8], fwhm_eV: [1.2, 2.8], eta: 0.30, splitting_eV: 9.70}
+
+  V2p:
+    aliases: ["V2p", "V 2p", "V2p Scan"]
+    be_range_eV: [510.5, 526.3]   # 上限截断于 526.3 eV，避开紧邻的 O 1s (530 eV) 卫星/低能尾干扰基线
+    background: smart_shirley
+    orbital_type: p
+    spin_orbit: {main_subshell: "2p3/2", partner_subshell: "2p1/2", area_ratio: 0.5000000, splitting_eV: 7.45, splitting_tol_eV: 0.25, fwhm_ratio_bounds: [1.0, 1.35]}
+    rsf_al_ka: 9.66
+    models:
+      - name: V2p_V5_V4
+        states:
+          - {label: "V(IV)", assignment: "V4+ (VO2)", center_eV: 516.20, window_eV: [515.6, 516.7], fwhm_eV: [1.0, 2.5], eta: 0.30, splitting_eV: 7.35}
+          - {label: "V(V)", assignment: "V5+ (V2O5)", center_eV: 517.30, window_eV: [516.8, 518.0], fwhm_eV: [0.9, 2.3], eta: 0.30, splitting_eV: 7.45}
+      - name: V2p_reduced_3state
+        states:
+          - {label: "V(0)/VHx", assignment: "金属态 V0 或钒氢化物", center_eV: 512.50, window_eV: [511.9, 513.3], fwhm_eV: [0.8, 2.2], eta: 0.35, asym: 0.10, splitting_eV: 7.60}
+          - {label: "V(III/IV)", assignment: "低价氧化态 V3+/V4+", center_eV: 515.80, window_eV: [514.8, 516.6], fwhm_eV: [1.1, 2.6], eta: 0.30, splitting_eV: 7.40}
+          - {label: "V(V)", assignment: "高价氧化态 V5+", center_eV: 517.30, window_eV: [516.7, 518.1], fwhm_eV: [0.9, 2.4], eta: 0.30, splitting_eV: 7.45}
+
+  Ti2p:
+    aliases: ["Ti2p", "Ti 2p", "Ti2p Scan"]
+    be_range_eV: [451.5, 467.5]
+    background: smart_shirley
+    orbital_type: p
+    spin_orbit: {main_subshell: "2p3/2", partner_subshell: "2p1/2", area_ratio: 0.5000000, splitting_eV: 5.72, splitting_tol_eV: 0.20, fwhm_ratio_bounds: [1.0, 1.25]}
+    rsf_al_ka: 7.81
+    models:
+      - name: Ti2p_Ti4
+        states:
+          - {label: "Ti(IV)", assignment: "Ti4+ (TiO2)", center_eV: 458.65, window_eV: [458.1, 459.3], fwhm_eV: [0.9, 2.2], eta: 0.25, splitting_eV: 5.72}
+      - name: Ti2p_Ti3_Ti4
+        states:
+          - {label: "Ti(III)", assignment: "Ti3+ (Ti2O3-x)", center_eV: 456.90, window_eV: [456.0, 457.8], fwhm_eV: [1.0, 2.5], eta: 0.30, splitting_eV: 5.65}
+          - {label: "Ti(IV)", assignment: "Ti4+ (TiO2)", center_eV: 458.70, window_eV: [458.1, 459.3], fwhm_eV: [0.9, 2.2], eta: 0.25, splitting_eV: 5.72}
+      - name: Ti2p_Ti0_Ti3_Ti4
+        states:
+          - {label: "Ti(0)/TiHx", assignment: "金属态 Ti0 / TiH2", center_eV: 454.15, window_eV: [453.5, 454.9], fwhm_eV: [0.8, 2.1], eta: 0.35, asym: 0.10, splitting_eV: 6.05}
+          - {label: "Ti(II/III)", assignment: "亚氧化态 Ti2+/Ti3+", center_eV: 456.60, window_eV: [455.5, 457.7], fwhm_eV: [1.0, 2.6], eta: 0.30, splitting_eV: 5.70}
+          - {label: "Ti(IV)", assignment: "Ti4+ (TiO2)", center_eV: 458.70, window_eV: [458.1, 459.4], fwhm_eV: [0.9, 2.2], eta: 0.25, splitting_eV: 5.72}
+
+  Y3d:
+    aliases: ["Y3d", "Y 3d", "Y3d Scan"]
+    be_range_eV: [153.5, 163.5]
+    background: smart_shirley
+    orbital_type: d
+    spin_orbit: {main_subshell: "3d5/2", partner_subshell: "3d3/2", area_ratio: 0.6666667, splitting_eV: 2.05, splitting_tol_eV: 0.0, fwhm_ratio_bounds: [1.0, 1.0]}
+    rsf_al_ka: 5.98
+    models:
+      - name: Y3d_1state
+        states:
+          - {label: "Y(III)/YHx", assignment: "Y2O3 或钇氢化物 YHx", center_eV: 157.00, window_eV: [156.3, 157.8], fwhm_eV: [0.8, 2.2], eta: 0.25}
+      - name: Y3d_2state
+        states:
+          - {label: "Y2O3/YHx", assignment: "Y-O 晶格或钇氢化物 YHx", center_eV: 156.85, window_eV: [156.1, 157.5], fwhm_eV: [0.8, 2.0], eta: 0.25}
+          - {label: "Y(OH)3/Y-CO3", assignment: "表面氢氧化钇/碳酸钇", center_eV: 158.15, window_eV: [157.6, 159.0], fwhm_eV: [0.9, 2.3], eta: 0.25}
+
+  N1s:
+    aliases: ["N1s", "N 1s", "N1s Scan"]
+    be_range_eV: [394.5, 405.5]
+    background: smart_shirley
+    orbital_type: s
+    rsf_al_ka: 1.80
+    models:
+      - name: N1s_2peak
+        states:
+          - {label: "Metal-N/Pyridinic", assignment: "金属氮化物 M-N 或吡啶氮", center_eV: 397.80, window_eV: [396.4, 399.0], fwhm_eV: [0.9, 2.4], eta: 0.30}
+          - {label: "Pyrrolic/N-H", assignment: "吡咯氮或表面 N-H", center_eV: 399.90, window_eV: [399.1, 401.2], fwhm_eV: [1.0, 2.6], eta: 0.30}
+      - name: N1s_3peak
+        states:
+          - {label: "Metal-N/Pyridinic", assignment: "金属氮化物 M-N 或吡啶氮", center_eV: 397.70, window_eV: [396.4, 398.9], fwhm_eV: [0.9, 2.3], eta: 0.30}
+          - {label: "Pyrrolic/N-H", assignment: "吡咯氮或表面 N-H", center_eV: 399.80, window_eV: [399.0, 400.6], fwhm_eV: [1.0, 2.4], eta: 0.30}
+          - {label: "Graphitic-N", assignment: "石墨氮", center_eV: 401.20, window_eV: [400.7, 402.4], fwhm_eV: [1.0, 2.6], eta: 0.30}
+
+  Zn2p:
+    aliases: ["Zn2p", "Zn 2p", "Zn2p Scan"]
+    be_range_eV: [1018.0, 1049.0]
+    background: smart_shirley
+    orbital_type: p
+    spin_orbit: {main_subshell: "2p3/2", partner_subshell: "2p1/2", area_ratio: 0.5000000, splitting_eV: 23.10, splitting_tol_eV: 0.15, fwhm_ratio_bounds: [1.0, 1.12]}
+    rsf_al_ka: 28.72
+    models:
+      - name: Zn2p_1state
+        states:
+          - {label: "Zn(0/II)", assignment: "合金态 Zn 或表面 ZnO", center_eV: 1022.00, window_eV: [1021.2, 1023.0], fwhm_eV: [1.0, 2.5], eta: 0.30}
+
+  Cu2p:
+    aliases: ["Cu2p", "Cu 2p", "Cu2p Scan"]
+    be_range_eV: [929.0, 965.0]
+    background: smart_shirley
+    orbital_type: p
+    spin_orbit: {main_subshell: "2p3/2", partner_subshell: "2p1/2", area_ratio: 0.5000000, splitting_eV: 19.80, splitting_tol_eV: 0.15, fwhm_ratio_bounds: [1.0, 1.18]}
+    rsf_al_ka: 25.39
+    models:
+      - name: Cu2p_Cu0_Cu1
+        states:
+          - {label: "Cu(0/I)", assignment: "合金态 Cu0 (Mg2Cu/MgCu2) 或 Cu+", center_eV: 932.65, window_eV: [932.0, 933.4], fwhm_eV: [0.9, 2.2], eta: 0.30}
+      - name: Cu2p_with_Cu2
+        states:
+          - {label: "Cu(0/I)", assignment: "合金态 Cu0 或 Cu+", center_eV: 932.65, window_eV: [932.0, 933.4], fwhm_eV: [0.9, 2.2], eta: 0.30}
+          - {label: "Cu(II)", assignment: "表面氧化态 Cu2+", center_eV: 934.60, window_eV: [933.8, 935.8], fwhm_eV: [1.3, 3.2], eta: 0.35}
+          - {label: "Cu(II) sat.", assignment: "Cu2+ 摇起卫星峰", center_eV: 942.50, window_eV: [940.5, 944.5], fwhm_eV: [2.2, 5.2], eta: 0.40, is_satellite_of: "Cu(II)"}

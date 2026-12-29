@@ -6,13 +6,20 @@ excludes 沿用 tkinter 版瘦身清单（PIL/lxml/fsspec/可选大依赖），�
 （parser/data_filter/excel_writer/origin_plotter/workspace）均不依赖被排除项。
 """
 
+from pathlib import Path
+
 block_cipher = None
+science_files = [(str(f),str(f.parent)) for f in Path("hdw_science").rglob("*")
+                 if f.is_file() and (f.suffix == ".py" or f.name in {
+                 "phase_library.yaml", "xps_library.yaml", "CuKa12_start.instprm",
+                 "TEMPLATE_sample.yaml"} or f.match("*_COD*.cif"))]
 
 a = Analysis(
     ['qt_workbench.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets/hydrogen', 'assets/hydrogen')],
+    datas=[('assets/hydrogen', 'assets/hydrogen'), *science_files],
+    hooksconfig={'matplotlib': {'backends': ['QtAgg', 'Agg']}},
     hiddenimports=[
         'pythoncom',
         'win32com',
@@ -25,12 +32,11 @@ a = Analysis(
         'openpyxl',
     ],
     hookspath=[],
-    hooksconfig={},
     runtime_hooks=[],
     excludes=[
         # Optional Excel image/XML accelerators. The application writes tabular
         # workbooks only; openpyxl has standard-library fallbacks for both.
-        'PIL',
+        'GSASII', 'GSASIIscriptable', 'mgxrd',
         'lxml',
         'fsspec',
         'aiohttp',
@@ -67,8 +73,6 @@ a = Analysis(
         'cv2',
         'av',
         'PIL.ImageQt',
-        'matplotlib',
-        'scipy',
         # tkinter 版入口不再参与 Qt 构建
         'tkinter',
         'main',

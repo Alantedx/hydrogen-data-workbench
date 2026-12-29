@@ -27,3 +27,18 @@ tests/*.pyc
 # ---- 内部过程文档与调试物 ----
 HYDROGEN_EXE_监视审查_*.md
 ui_inspector.json
+*.egg-info/
+data/
+results/
+results_xps/
+samples/
+GSAS-II/
+GSASII/
+*.gpx
+*.rasx
+*.raw
+*.VGD
+*.vgd
+*_xps_result.json
+*_curves.csv
+*_Origin_*.csv

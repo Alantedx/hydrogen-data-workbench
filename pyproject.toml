@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hydrogen-data-workbench"
+version = "2.0.0"
+readme = "README.md"
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+xps = ["scipy>=1.10", "olefile>=0.47", "xlrd>=2"]
+xrd = ["PyCifRW>=4.4"]
+all = ["PyCifRW>=4.4", "olefile>=0.47", "xlrd>=2"]
+dev = ["pytest>=8,<10", "pyinstaller>=6,<7", "build"]
+
+[project.gui-scripts]
+hydrogen-workbench = "qt_workbench:main"
+
+[tool.setuptools]
+include-package-data = false
+py-modules = ["activation_energy", "analysis_export", "app_update", "config", "cycle_performance",
+ "data_filter", "excel_writer", "export_guard", "formula_engine", "import_profiles",
+ "isothermal_kinetics", "kissinger", "origin_plotter", "parser", "pct_vanthoff",
+ "preprocess", "qt_settings", "qt_special", "qt_workbench", "qt_zero", "run_storage",
+ "special_export", "workbench_style", "worker", "workspace", "zero_math"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.packages.find]
+include = ["hdw_science*", "science_ui*", "science_export*", "controllers", "assets.hydrogen"]
+
+[tool.setuptools.package-data]
+"assets.hydrogen" = ["*.svg", "*.ico", "*.png", "LICENSE"]
+hdw_science = ["resources/phases/*.yaml", "resources/phases/cif/*_COD*.cif",
+                "resources/instruments/CuKa12_start.instprm", "resources/templates/TEMPLATE_sample.yaml"]

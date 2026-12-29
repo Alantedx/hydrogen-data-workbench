@@ -79,9 +79,11 @@ class ClickableLabel(QLabel):
             self.clicked.emit()
         super().mousePressEvent(event)
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QDesktopServices
+from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import QGridLayout
 from workbench_style import ASSETS, apply_style, heading
+from science_ui import XPS, XRD
 
 
 def _make_card(title: str, content: QWidget) -> QFrame:
@@ -250,10 +252,15 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        layout.addWidget(self._build_input_card())
+        self.input_card = self._build_input_card()
+        layout.addWidget(self.input_card)
         layout.addWidget(self._build_params_card())
-        layout.addWidget(self._build_preview_card(), 1)
-        layout.addWidget(self._build_output_card())
+        self.preview_card = self._build_preview_card()
+        self.output_card = self._build_output_card()
+        layout.addWidget(self.preview_card, 1)
+        layout.addWidget(self.output_card)
+        self.center_layout = layout
+        self.science = None
         container.setWidget(inner)
         return container
 
@@ -316,7 +323,7 @@ class MainWindow(QMainWindow):
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
         self.category_combo = QComboBox()
-        self.category_combo.addItems(list(PLOT_CATEGORIES))
+        self.category_combo.addItems([*PLOT_CATEGORIES, XPS, XRD])
         self.category_combo.currentTextChanged.connect(self._on_category_changed)
         self.range_label = QLabel("时间范围")
         self.time_combo = QComboBox()
@@ -329,6 +336,7 @@ class MainWindow(QMainWindow):
         self.threshold_spin.setValue(MIN_ROWS_THRESHOLD)
         self.threshold_spin.setSuffix(" 行")
         self.threshold_spin.setToolTip("数据行数低于阈值的块自动标记为测试块")
+        self.sample_widgets = []
         for r, c, label, field in (
             (0, 0, QLabel("工作流"), self.category_combo),
             (0, 2, self.range_label, self.time_combo),
@@ -338,6 +346,8 @@ class MainWindow(QMainWindow):
             label.setObjectName("Muted")
             grid.addWidget(label, r, c)
             grid.addWidget(field, r, c + 1)
+            if r == 1:
+                self.sample_widgets.extend([label,field])
         grid.addWidget(self.temp_combo, 0, 3)
         self.plateau_layout = QHBoxLayout()
         self.plateau_value = QLabel("—")
@@ -479,6 +489,7 @@ class MainWindow(QMainWindow):
         s_layout.addLayout(metrics)
 
         preview_title = QLabel("Origin 图预览")
+        self.legacy_summary = [preview_title, *[metrics.itemAt(i).widget() for i in range(metrics.count())]]
         preview_title.setObjectName("CardTitle")
         s_layout.addWidget(preview_title)
         self.origin_preview = ClickableLabel("导出后在此预览 Origin 图")
@@ -777,6 +788,24 @@ class MainWindow(QMainWindow):
             self.outdir_label.setText(path)
 
     def _on_category_changed(self, text: str) -> None:
+        science = text in (XPS, XRD)
+        if hasattr(self, "center_layout"):
+            if self.science:
+                self.center_layout.removeWidget(self.science)
+                self.science.hide()
+                self.science.deleteLater()
+                self.science = None
+            for widget in [self.input_card, self.preview_card, *self.sample_widgets,
+                           self.origin_preview, *self.legacy_summary]:
+                widget.setVisible(not science)
+            if science:
+                from science_ui.spectrum_view import SpectrumView
+                self.science = SpectrumView(self, text)
+                self.center_layout.insertWidget(3, self.science, 1)
+                apply_style(self, self._dark)
+            self.output_card.setVisible(not science)
+            if not science:
+                self.output_card.layout().addWidget(self.status_label)
         if text not in jobs.BASIC or getattr(self, "_special", None) or not getattr(self,"blocks",[]):
             self._clear_data()
         else:
@@ -914,7 +943,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "workspace", None):
             menu.addAction("保存条件", self._save_conditions)
             menu.addAction("导出归档", lambda: qt_settings.archive(self, False))
-            menu.addAction("打开目录", lambda: os.startfile(str(self.workspace.root)))
+            menu.addAction("打开目录", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.workspace.root))))
             menu.addAction("工作区信息", lambda: QMessageBox.information(
                 self, "工作区信息", f"{self.workspace.name}\n{self.workspace.root}\n{self.workspace.workspace_id}"))
         sender = self.sender()
@@ -1214,6 +1243,9 @@ class MainWindow(QMainWindow):
 def main() -> int:
     app = QApplication(sys.argv)
     window = MainWindow()
+    if len(sys.argv) in (3,4) and sys.argv[1] == "--science-self-check":
+        from science_ui.self_check import check
+        return check(window, *sys.argv[2:])
     window.show()
     return app.exec()
 

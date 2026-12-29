@@ -3,7 +3,8 @@ from dataclasses import asdict
 from pathlib import Path
 import json
 import math
-import os
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QUrl
 import sys
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, QLineEdit, QPushButton,
     QMessageBox, QTabWidget, QWidget, QPlainTextEdit, QComboBox, QFileDialog, QLabel)
@@ -63,6 +64,8 @@ def configure(parent):
     form.addRow(save)
     page = QWidget()
     tabs.addTab(page, "TXT 导入格式")
+    from science_ui.backend_dialog import settings_page
+    tabs.addTab(settings_page(dialog), "XRD 后端")
     box = QVBoxLayout(page)
     choice = QComboBox()
     name = QLineEdit()
@@ -131,12 +134,14 @@ def diagnostics(parent):
                 origin.close()
         except Exception as exc:
             status = str(exc)
-        result.setText(f"Python {sys.version.split()[0]}\nOrigin  {status}\n"
+        from science_ui.backend_dialog import options
+        backend = options()["python"] or "自动探测（按需加载）"
+        result.setText(f"Python {sys.version.split()[0]}\nOrigin  {status}\nXRD  {backend}\n"
                        f"设备配置  {config.device_config_path()}\n导入格式  {len(profiles.list_profiles(folder()))} 个\n"
                        f"工作区  {getattr(getattr(parent,'workspace',None),'name','未打开')}\n"
                        f"运行记录  {parent.runs_table.rowCount()} 条\n日志  {_LOG_FILE}")
     check()
-    for title, fn in (("重新检测", check), ("查看日志", lambda: os.startfile(str(_LOG_FILE)))):
+    for title, fn in (("重新检测", check), ("查看日志", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(_LOG_FILE))))):
         button = QPushButton(title)
         button.clicked.connect(fn)
         layout.addWidget(button)
