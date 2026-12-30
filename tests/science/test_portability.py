@@ -276,7 +276,6 @@ def test_spectrum_view_reopen_root_and_status_label_ownership(monkeypatch, tmp_p
         assert w.status_label.parent() is orig_parent
     finally:
         w.close()
-        app.processEvents()
 
 
 def test_portable_resources(tmp_path,monkeypatch):

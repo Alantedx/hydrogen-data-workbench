@@ -23,9 +23,10 @@ def test_xps_roundtrip(tmp_path):
     wb.close()
 
 
-def test_switch(monkeypatch):
+def test_switch(monkeypatch, tmp_path):
     monkeypatch.setenv("QT_QPA_PLATFORM","offscreen")
     from qt_workbench import MainWindow, QApplication, XPS
+    monkeypatch.setattr(MainWindow, "_history_root", lambda self: tmp_path / "history")
     app = QApplication.instance() or QApplication([])
     w = MainWindow()
     try:
@@ -36,4 +37,3 @@ def test_switch(monkeypatch):
         assert not w.science and not w.mass_edit.isHidden()
     finally:
         w.close()
-        app.processEvents()

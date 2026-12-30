@@ -18,7 +18,6 @@ def window(tmp_path, monkeypatch):
     view = MainWindow()
     yield view
     view.close()
-    app.processEvents()
 
 
 def test_workspace_parent_and_search(window, tmp_path, monkeypatch):
