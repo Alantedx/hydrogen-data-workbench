@@ -28,9 +28,13 @@ def test_switch(monkeypatch):
     from qt_workbench import MainWindow, QApplication, XPS
     app = QApplication.instance() or QApplication([])
     w = MainWindow()
-    w.category_combo.setCurrentText(XPS)
-    assert w.science and w.mass_edit.isHidden()
-    w.category_combo.setCurrentText("吸氢")
-    app.processEvents()
-    assert not w.science and not w.mass_edit.isHidden()
-    w.close()
+    try:
+        w.category_combo.setCurrentText(XPS)
+        assert w.science and w.mass_edit.isHidden()
+        w.category_combo.setCurrentText("吸氢")
+        app.processEvents()
+        assert not w.science and not w.mass_edit.isHidden()
+    finally:
+        w.close()
+        w.deleteLater()
+        app.processEvents()

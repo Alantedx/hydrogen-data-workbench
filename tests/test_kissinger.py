@@ -245,32 +245,36 @@ def test_qt_kissinger_auto_prefill_preview_and_origin_button(tmp_path, monkeypat
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     app = QApplication.instance() or QApplication([])
     w = qt_workbench.MainWindow()
-    w.threshold_spin.setValue(5)
+    try:
+        w.threshold_spin.setValue(5)
 
-    paths = []
-    for beta, tp_c in [(2.0, 305.0), (5.0, 322.0), (10.0, 338.0)]:
-        p = tmp_path / f"tpd_{beta:g}Kmin.csv"
-        temp = np.linspace(180.0, 420.0, 121)
-        wt = 5.0 / (1.0 + np.exp(-(temp - tp_c) / 10.0))
-        lines = ["Temp_C,H2_total_wt"] + [f"{t:.2f},{v:.5f}" for t, v in zip(temp, wt)]
-        p.write_text("\n".join(lines), encoding="utf-8")
-        paths.append(str(p))
+        paths = []
+        for beta, tp_c in [(2.0, 305.0), (5.0, 322.0), (10.0, 338.0)]:
+            p = tmp_path / f"tpd_{beta:g}Kmin.csv"
+            temp = np.linspace(180.0, 420.0, 121)
+            wt = 5.0 / (1.0 + np.exp(-(temp - tp_c) / 10.0))
+            lines = ["Temp_C,H2_total_wt"] + [f"{t:.2f},{v:.5f}" for t, v in zip(temp, wt)]
+            p.write_text("\n".join(lines), encoding="utf-8")
+            paths.append(str(p))
 
-    captured_defaults = []
-    def fake_params(parent, labels, headers, defaults):
-        captured_defaults.extend(defaults)
-        return [(float(b), float(tp)) for b, tp in defaults]
+        captured_defaults = []
+        def fake_params(parent, labels, headers, defaults):
+            captured_defaults.extend(defaults)
+            return [(float(b), float(tp)) for b, tp in defaults]
 
-    monkeypatch.setattr(qt_special, "parameters", fake_params)
-    run_job(w, lambda: qt_special.start(w, jobs.KISS, paths))
-    assert len(captured_defaults) == 3
-    assert all(b and tp for b, tp in captured_defaults)
-    assert w.btn_excel.isEnabled() and w.btn_origin.isEnabled()
-    assert w._last_preview_path is not None and w._last_preview_path.is_file()
+        monkeypatch.setattr(qt_special, "parameters", fake_params)
+        run_job(w, lambda: qt_special.start(w, jobs.KISS, paths))
+        assert len(captured_defaults) == 3
+        assert all(b and tp for b, tp in captured_defaults)
+        assert w.btn_excel.isEnabled() and w.btn_origin.isEnabled()
+        assert w._last_preview_path is not None and w._last_preview_path.is_file()
 
-    w.outdir_label.setText(str(tmp_path))
-    w.name_edit.setText("kiss_export")
-    run_job(w, w._on_export_excel)
-    assert (tmp_path / "kiss_export.xlsx").is_file()
-    assert (tmp_path / "kiss_export_kissinger.png").is_file()
-    w.close()
+        w.outdir_label.setText(str(tmp_path))
+        w.name_edit.setText("kiss_export")
+        run_job(w, w._on_export_excel)
+        assert (tmp_path / "kiss_export.xlsx").is_file()
+        assert (tmp_path / "kiss_export_kissinger.png").is_file()
+    finally:
+        w.close()
+        w.deleteLater()
+        app.processEvents()

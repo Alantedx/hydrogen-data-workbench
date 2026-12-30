@@ -250,30 +250,34 @@ def test_spectrum_view_reopen_root_and_status_label_ownership(monkeypatch, tmp_p
 
     app = QApplication.instance() or QApplication([])
     w = MainWindow()
-    orig_parent = w.status_label.parent()
-    w.category_combo.setCurrentText(XPS)
-    assert w.status_label.parent() is orig_parent
-    sample_dir = tmp_path / "old_sample"
-    sample_dir.mkdir()
-    res = Result(
-        "xps",
-        sample_dir,
-        {
-            "sample_id": "old_sample",
-            "charge_calibration": {"shift_eV": 0.0},
-            "regions": {},
-        },
-        {"Survey": pd.DataFrame({"BE_eV": [100.0, 200.0], "cps": [10.0, 20.0]})},
-    )
-    w.science.opened(res)
-    assert Path(w.science.root.text()) == tmp_path
-    w.category_combo.setCurrentText(XRD)
-    app.processEvents()
-    assert w.status_label.parent() is orig_parent
-    w.category_combo.setCurrentText("吸氢")
-    app.processEvents()
-    assert w.status_label.parent() is orig_parent
-    w.close()
+    try:
+        orig_parent = w.status_label.parent()
+        w.category_combo.setCurrentText(XPS)
+        assert w.status_label.parent() is orig_parent
+        sample_dir = tmp_path / "old_sample"
+        sample_dir.mkdir()
+        res = Result(
+            "xps",
+            sample_dir,
+            {
+                "sample_id": "old_sample",
+                "charge_calibration": {"shift_eV": 0.0},
+                "regions": {},
+            },
+            {"Survey": pd.DataFrame({"BE_eV": [100.0, 200.0], "cps": [10.0, 20.0]})},
+        )
+        w.science.opened(res)
+        assert Path(w.science.root.text()) == tmp_path
+        w.category_combo.setCurrentText(XRD)
+        app.processEvents()
+        assert w.status_label.parent() is orig_parent
+        w.category_combo.setCurrentText("吸氢")
+        app.processEvents()
+        assert w.status_label.parent() is orig_parent
+    finally:
+        w.close()
+        w.deleteLater()
+        app.processEvents()
 
 
 def test_portable_resources(tmp_path,monkeypatch):
