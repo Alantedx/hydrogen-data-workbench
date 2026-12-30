@@ -32,5 +32,5 @@ jobs:
         run: python -c "import qt_workbench; from hdw_science.xps import load_xps_library; assert len(load_xps_library().regions)==14"
       - name: Run headless test suite
         run: |
-          python -m pytest -q -m "not origin" --ignore=tests/science
-          python -m pytest -q -m "not origin" tests/science
+          python -m pytest -q -m "not origin" --ignore=tests/science --ignore=tests/test_kissinger.py
+          python -m pytest -q -m "not origin" tests/test_kissinger.py tests/science
