@@ -4,13 +4,17 @@ import pytest
 import app_update as u
 
 
-def release(tag="v2.1.0"):
+def release(tag=None):
+    if tag is None:
+        major, minor, patch = u.VERSION.split(".")
+        tag = f"v{major}.{minor}.{int(patch) + 1}"
     return dict(tag_name=tag, prerelease=False, draft=False, assets=[dict(
         name=u.EXE, size=3, digest="sha256:" + hashlib.sha256(b"abc").hexdigest(),
         browser_download_url=f"{u.RELEASES}/download/{tag}/{u.EXE}")])
 
 
 def test_versions():
+    assert u.parse_release(release(f"v{u.VERSION}")) is None
     assert u.parse_release(release(), "1.9.0")
     assert u.parse_release(release("v1.0.0")) is None
     for key in ("draft", "prerelease"):

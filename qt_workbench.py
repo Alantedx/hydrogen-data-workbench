@@ -626,11 +626,17 @@ class MainWindow(QMainWindow):
             self._start_parse(self._file_paths)
 
     def _on_select_multi_txt(self) -> None:
+        is_kiss = self.category_combo.currentText() == jobs.KISS
+        file_filter = (
+            "TPD/DSC 曲线 (*.txt *.csv *.xy *.xlsx *.xlsm);;所有文件 (*)"
+            if is_kiss
+            else "文本文件 (*.txt)"
+        )
         paths, _ = QFileDialog.getOpenFileNames(
-            self, "选择多个 TXT 文件", "", "文本文件 (*.txt)"
+            self, "选择多升温速率曲线文件" if is_kiss else "选择多个 TXT 文件", "", file_filter
         )
         if paths:
-            if self.category_combo.currentText() == jobs.KISS:
+            if is_kiss:
                 qt_special.start(self, jobs.KISS, list(paths))
                 return
             if self.category_combo.currentText() not in jobs.BASIC:
@@ -652,7 +658,8 @@ class MainWindow(QMainWindow):
     def _on_select_excel(self):
         path, _ = QFileDialog.getOpenFileName(self, "选择 Excel", "", "Excel (*.xlsx *.xlsm)")
         if path:
-            category = jobs.ISO if self.category_combo.currentText() == jobs.ISO else jobs.ACT
+            cur = self.category_combo.currentText()
+            category = cur if cur in (jobs.ISO, jobs.KISS) else jobs.ACT
             qt_special.start(self, category, [path])
 
     def _clear_data(self):
@@ -837,7 +844,7 @@ class MainWindow(QMainWindow):
         category = self.category_combo.currentText()
         ready = bool(self.blocks) if category in jobs.BASIC else bool(getattr(self, "_special", None))
         self.btn_excel.setEnabled(ready)
-        self.btn_origin.setEnabled(ready and category in (*jobs.BASIC, jobs.ACT))
+        self.btn_origin.setEnabled(ready and category in (*jobs.BASIC, jobs.ACT, jobs.KISS))
         self.btn_pct.setEnabled(ready and category == jobs.PCT)
 
     def _add_tree_node(self, kind: str) -> None:
@@ -1073,7 +1080,9 @@ class MainWindow(QMainWindow):
             return
         project = OriginPlotter._origin_project_path(out_path)
         targets = [out_path]
-        if category in jobs.BASIC or (category == jobs.ACT and include_origin):
+        if category == jobs.KISS:
+            targets.append(out_path.with_name(f"{out_path.stem}_kissinger.png"))
+        if category in jobs.BASIC or (category in (jobs.ACT, jobs.KISS) and include_origin):
             if not self._confirm_origin():
                 return
             targets.append(project)
@@ -1153,8 +1162,13 @@ class MainWindow(QMainWindow):
         if warnings:
             self._info("已导出，注意：" + "、".join(warnings))
         self._record_run(self.category_combo.currentText(), "有警告" if warnings else "完成", out_path)
-        self.capacity_label.setText("最大吸氢量" if self.category_combo.currentText() == "吸氢" else "最大放氢量")
-        self.metric_labels["capacity"].setText("—" if peak is None else f"{peak:.3f} wt%")
+        cur_cat = self.category_combo.currentText()
+        if cur_cat == jobs.KISS:
+            self.capacity_label.setText("表观活化能 Ea")
+            self.metric_labels["capacity"].setText("—" if peak is None else f"{peak:.2f} kJ/mol")
+        else:
+            self.capacity_label.setText("最大吸氢量" if cur_cat == "吸氢" else "最大放氢量")
+            self.metric_labels["capacity"].setText("—" if peak is None else f"{peak:.3f} wt%")
         self.summary_label.setText(
             f"最近导出: {Path(out_path).name}\n输出目录: {Path(out_path).parent}"
         )

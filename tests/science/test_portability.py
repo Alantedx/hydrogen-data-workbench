@@ -32,7 +32,9 @@ def test_missing_backend_dialog(monkeypatch):
     monkeypatch.setenv("QT_QPA_PLATFORM","offscreen")
     from PySide6.QtWidgets import QApplication, QMessageBox
     from PySide6.QtCore import QTimer
-    from science_ui.backend_dialog import missing
+    from science_ui.backend_dialog import missing, setup_gsas_url
+    from app_update import RELEASES, VERSION
+    assert setup_gsas_url() == f"{RELEASES}/download/v{VERSION}/setup_gsas.py"
     app = QApplication.instance() or QApplication([])
     shown = []
     def inspect():

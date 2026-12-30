@@ -1,5 +1,5 @@
 !define PRODUCT_NAME "HYDROGEN_EXE"
-!define PRODUCT_VERSION "2.0.1"
+!define PRODUCT_VERSION "2.1.0"
 !define PRODUCT_PUBLISHER "HYDROGEN"
 !define PRODUCT_WEB_SITE ""
 !define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\HYDROGEN_EXE.exe"

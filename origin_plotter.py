@@ -333,6 +333,24 @@ class OriginPlotter:
             logger.error("Origin activation-energy graph failed: %s", e)
             return None
 
+    def create_kissinger_graph(
+        self,
+        fit,
+        curves=None,
+        title: str = "Kissinger 活化能",
+        output_path: str | Path | None = None,
+    ) -> OriginGraphResult | None:
+        """Create an Origin project with Kissinger linear fit and optional TPD/DSC peak curves."""
+        if not self.available:
+            logger.warning("Origin not available, skipping: %s", title)
+            return None
+        try:
+            self._start_fresh_origin_project()
+            return self._do_create_kissinger_graph(fit, curves, title, output_path)
+        except Exception as e:
+            logger.error("Origin Kissinger graph failed: %s", e)
+            return None
+
     def _do_create_graph(
         self,
         data: pd.DataFrame,
@@ -792,6 +810,128 @@ class OriginPlotter:
         self._activate_origin_page(graph_name)
         time.sleep(3)
 
+        return OriginGraphResult(path=opju_path)
+
+    def _do_create_kissinger_graph(
+        self,
+        fit,
+        curves,
+        title: str,
+        output_path: str | Path | None,
+    ) -> OriginGraphResult:
+        app = self._app
+        points = list(getattr(fit, "points", []) or [])
+        if len(points) < 3 or not getattr(fit, "valid", False):
+            raise ValueError("No valid Kissinger fit points to plot")
+
+        xs = [float(p.x) for p in points]
+        ys = [float(p.y) for p in points]
+        x_lo, x_hi = min(xs), max(xs)
+        fit_xy = [
+            (x_lo, float(fit.slope) * x_lo + float(fit.intercept)),
+            (x_hi, float(fit.slope) * x_hi + float(fit.intercept)),
+        ]
+
+        cols = ["1000/Tp (K^-1)", "ln(beta/Tp^2)", "Fit 1000/Tp", "Fit ln(beta/Tp^2)"]
+        matrix: list[list[float | None]] = []
+        for idx in range(len(points)):
+            fx, fy = fit_xy[idx] if idx < 2 else (None, None)
+            matrix.append([xs[idx], ys[idx], fx, fy])
+
+        book_name = app.CreatePage(_ORIGIN_PAGE_WORKBOOK, "KISSINGER_WKS")
+        worksheet = app.FindWorksheet(book_name)
+        worksheet.Cols = len(cols)
+        if hasattr(worksheet, "ClearData"):
+            worksheet.ClearData()
+        if not worksheet.SetData(matrix, 0, 0):
+            raise RuntimeError("Origin Kissinger SetData failed")
+
+        columns = worksheet.Columns
+        for zero_idx, col_name in enumerate(cols):
+            col = columns.Item(zero_idx)
+            col.Type = _ORIGIN_COL_X if zero_idx % 2 == 0 else _ORIGIN_COL_Y
+            app.Execute(f'wks.col({zero_idx + 1}).setLongName("{col_name}");')
+        app.Execute(f"wks.nrows = {len(matrix)};")
+
+        graph_name = app.CreatePage(_ORIGIN_PAGE_GRAPH, "", "Origin")
+        graph_layer = app.FindGraphLayer(graph_name)
+
+        point_range = app.NewDataRange()
+        point_range.Add("X", worksheet, 0, 0, -1, 0)
+        point_range.Add("Y", worksheet, 0, 1, -1, 1)
+        graph_layer.DataPlots.Add(point_range, _ORIGIN_PLOT_LINE_SYMBOL)
+        self._apply_activation_point_style(graph_layer, 0, 0)
+
+        fit_range = app.NewDataRange()
+        fit_range.Add("X", worksheet, 0, 2, -1, 2)
+        fit_range.Add("Y", worksheet, 0, 3, -1, 3)
+        graph_layer.DataPlots.Add(fit_range, _ORIGIN_PLOT_LINE_SYMBOL)
+        self._apply_activation_fit_style(graph_layer, 1, 1)
+
+        graph_layer.Execute("rescale;")
+        graph_layer.Execute('label -xb "1000 / Tp (K^-1)";')
+        graph_layer.Execute('label -yl "ln(beta / Tp^2)";')
+        graph_layer.Execute("legend.show = 1;")
+        ea_se = getattr(fit, "ea_se_kj_mol", float("nan"))
+        ea_label = (
+            f"Fit (Ea={fit.ea_kj_mol:.2f}+/-{ea_se:.2f} kJ/mol, R2={fit.r_squared:.4f})"
+            if math.isfinite(ea_se)
+            else f"Fit (Ea={fit.ea_kj_mol:.2f} kJ/mol, R2={fit.r_squared:.4f})"
+        )
+        self._apply_legend_labels(graph_layer, ["Experimental", ea_label])
+
+        indexed_curves = [
+            (idx, c) for idx, c in enumerate(curves or [])
+            if c is not None and len(getattr(c, "temp_c", [])) > 1
+        ]
+        if indexed_curves:
+            max_rows = max(len(c.temp_c) for _, c in indexed_curves)
+            c_cols: list[str] = []
+            for plot_i, (_idx, curve) in enumerate(indexed_curves):
+                lbl = self._safe_origin_text(curve.label or f"Run{plot_i + 1}")
+                c_cols.extend([f"{lbl} Temp (C)", f"{lbl} Rate/Peak"])
+            c_matrix: list[list[float | None]] = []
+            for r in range(max_rows):
+                row: list[float | None] = []
+                for _idx, curve in indexed_curves:
+                    if r < len(curve.temp_c):
+                        row.extend([float(curve.temp_c[r]), float(curve.rate[r])])
+                    else:
+                        row.extend([None, None])
+                c_matrix.append(row)
+            cbook = app.CreatePage(_ORIGIN_PAGE_WORKBOOK, "KISSINGER_TPD")
+            cws = app.FindWorksheet(cbook)
+            cws.Cols = len(c_cols)
+            if hasattr(cws, "ClearData"):
+                cws.ClearData()
+            if cws.SetData(c_matrix, 0, 0):
+                for z_idx, cname in enumerate(c_cols):
+                    cws.Columns.Item(z_idx).Type = _ORIGIN_COL_X if z_idx % 2 == 0 else _ORIGIN_COL_Y
+                    app.Execute(f'wks.col({z_idx + 1}).setLongName("{cname}");')
+                cgraph = app.CreatePage(_ORIGIN_PAGE_GRAPH, "", "Origin")
+                clayer = app.FindGraphLayer(cgraph)
+                c_legend: list[str] = []
+                for plot_i, (idx, curve) in enumerate(indexed_curves):
+                    dr = app.NewDataRange()
+                    dr.Add("X", cws, 0, plot_i * 2, -1, plot_i * 2)
+                    dr.Add("Y", cws, 0, plot_i * 2 + 1, -1, plot_i * 2 + 1)
+                    clayer.DataPlots.Add(dr, _ORIGIN_PLOT_LINE_SYMBOL)
+                    self._apply_activation_fit_style(clayer, plot_i, plot_i)
+                    pt = points[idx] if idx < len(points) else None
+                    c_legend.append(f"{pt.beta_c_per_min:g} C/min (Tp={pt.tp_c:.1f} C)" if pt else curve.label)
+                clayer.Execute("rescale;")
+                clayer.Execute('label -xb "Temperature (C)";')
+                clayer.Execute('label -yl "Rate / Peak Signal";')
+                clayer.Execute("legend.show = 1;")
+                self._apply_legend_labels(clayer, c_legend)
+
+        if output_path is None:
+            output_path = Path.home() / "kissinger"
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        opju_path = self._origin_project_path(output_path)
+        app.Save(str(opju_path))
+        self._activate_origin_page(graph_name)
         return OriginGraphResult(path=opju_path)
 
     def _load_two_column_fit_input(self, app, worksheet, curve: OriginCurve) -> None:

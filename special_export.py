@@ -5,7 +5,13 @@ from openpyxl import load_workbook
 from activation_energy import process_activation_energy_workbook
 from cycle_performance import process_cycle_sources, scan_cycle_folder, write_cycle_performance_excel
 from pct_vanthoff import run_pct_vanthoff, scan_pct_folder, PeqRow
-from kissinger import fit_kissinger, write_kissinger_excel
+from kissinger import (
+    KissingerScanItem,
+    fit_kissinger,
+    plot_kissinger,
+    scan_kissinger_sources,
+    write_kissinger_excel,
+)
 from isothermal_kinetics import fit_arrhenius, fit_jmak, judge_sharp_jones_batch, write_kinetics_excel
 from export_guard import staged_excel
 from origin_plotter import OriginPlotter
@@ -26,9 +32,7 @@ def scan(category, paths, encoding, threshold):
         finally:
             book.close()
     if category == KISS:
-        if len(paths) < 3:
-            raise ValueError("至少选择三个升温速率不同的文件")
-        return [Path(p).name for p in paths]
+        return scan_kissinger_sources(paths, encoding=encoding, min_rows=threshold)
     scanner = scan_cycle_folder if category == CYCLE else scan_pct_folder
     result = scanner(paths[0], encoding=encoding, min_rows=threshold)
     if result.has_blocking_errors or not result.sources:
@@ -80,6 +84,10 @@ def _do_isothermal_export(
 
 def export(category, paths, data, inputs, mass, output, expected, origin):
     warnings = []
+    png_path = None
+    metric_value = None
+    kiss_fit = None
+    kiss_curves = None
     with staged_excel(output, expected) as stage:
         if category == CYCLE:
             zeros = {k:v[0] for k,v in inputs.items()}
@@ -92,10 +100,14 @@ def export(category, paths, data, inputs, mass, output, expected, origin):
                     for src, pair in zip(data.sources, inputs, strict=True)]
             warnings = run_pct_vanthoff(data, rows, stage, mass_mg=float(mass)).warnings
         elif category == KISS:
-            fit = fit_kissinger(inputs)
-            if not fit.valid:
+            items = data if (isinstance(data, list) and data and isinstance(data[0], KissingerScanItem)) else []
+            source_names = [it.label for it in items] if items else (list(data) if isinstance(data, list) else None)
+            kiss_curves = [it.curve for it in items] if items else None
+            kiss_fit = fit_kissinger(inputs, source_names=source_names)
+            if not kiss_fit.valid:
                 raise ValueError("Kissinger 拟合无效，请核对峰温与升温速率")
-            write_kissinger_excel(fit, stage)
+            write_kissinger_excel(kiss_fit, stage, curves=kiss_curves)
+            metric_value = kiss_fit.ea_kj_mol
         elif category == ISO:
             _do_isothermal_export(paths[0], inputs, stage)
         elif category == ACT:
@@ -108,6 +120,31 @@ def export(category, paths, data, inputs, mass, output, expected, origin):
                 result.output_path.replace(stage)
         else:
             raise ValueError(category)
+    if category == KISS and kiss_fit is not None:
+        out_p = Path(output)
+        png_path = plot_kissinger(
+            kiss_fit,
+            out_p.with_name(f"{out_p.stem}_kissinger.png"),
+            curves=kiss_curves,
+            title=f"{out_p.stem} - Kissinger 活化能",
+        )
+        if origin:
+            plotter = OriginPlotter()
+            try:
+                if not plotter.available:
+                    raise RuntimeError(plotter.error_msg)
+                graph = plotter.create_kissinger_graph(
+                    kiss_fit,
+                    curves=kiss_curves,
+                    title=f"{out_p.stem} - Kissinger 活化能",
+                    output_path=output,
+                )
+                if not graph or not Path(graph.path).is_file():
+                    raise RuntimeError("项目未生成")
+            except Exception as exc:
+                raise RuntimeError(f"Excel 已保存到 {output}，Origin 失败：{exc}") from exc
+            finally:
+                plotter.close()
     if category == ACT and origin:
         plotter = OriginPlotter()
         try:
@@ -121,4 +158,4 @@ def export(category, paths, data, inputs, mass, output, expected, origin):
             raise RuntimeError(f"Excel 已保存到 {output}，Origin 失败：{exc}") from exc
         finally:
             plotter.close()
-    return None, None, warnings
+    return png_path, metric_value, warnings

@@ -1,9 +1,11 @@
 """Qt binding for workbook, folder and peak analyses."""
 from pathlib import Path
 import math
+import tempfile
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QTableWidget, QTableWidgetItem, QDialogButtonBox, QLabel
 from PySide6.QtCore import Qt
 import special_export as jobs
+from kissinger import KissingerScanItem, fit_kissinger, plot_kissinger
 from qt_zero import collect
 
 
@@ -60,7 +62,19 @@ def prepare(parent, category, data):
         return parameters(parent, [s.display_name for s in data.sources], ["Peq (bar)", "半宽 (bar)"],
                           [s.suggest_peq() for s in data.sources])
     if category == jobs.KISS:
-        return parameters(parent, data, ["β (℃/min)", "Tp (℃)"], [("", "")]*len(data))
+        if data and isinstance(data[0], KissingerScanItem):
+            labels = [item.label for item in data]
+            defaults = [
+                (
+                    f"{item.beta_c_per_min:g}" if item.beta_c_per_min is not None else "",
+                    f"{item.tp_c:.2f}" if item.tp_c is not None else "",
+                )
+                for item in data
+            ]
+        else:
+            labels = list(data)
+            defaults = [("", "")] * len(labels)
+        return parameters(parent, labels, ["β (℃/min)", "Tp (℃)"], defaults)
     rows = parameters(parent, data, ["温度 (℃)"], [("",)]*len(data))
     return dict(zip(data, (r[0] for r in rows))) if rows else None
 
@@ -78,7 +92,11 @@ def start(parent, category, paths):
             return
         inputs = None
         if category in (jobs.ACT, jobs.ISO, jobs.KISS):
-            labels = data
+            labels = (
+                [item.label for item in data]
+                if (category == jobs.KISS and data and isinstance(data[0], KissingerScanItem))
+                else data
+            )
             inputs = prepare(parent, category, data)
             if inputs is None:
                 parent._info("已取消")
@@ -100,9 +118,35 @@ def start(parent, category, paths):
                                          else "β / Tp" if category == jobs.KISS else "行数", "状态"])
         table.setRowCount(len(labels))
         for row, name in enumerate(labels):
-            for col, value in enumerate((name, details[row], "就绪")):
+            detail = details[row]
+            status_txt = "就绪"
+            if category == jobs.KISS:
+                detail = f"β={detail[0]:g}, Tp={detail[1]:.2f}℃"
+                if data and isinstance(data[0], KissingerScanItem) and data[row].curve is not None:
+                    status_txt = data[row].note or "自动提取"
+            for col, value in enumerate((name, detail, status_txt)):
                 table.setItem(row, col, QTableWidgetItem(str(value)))
         parent._sync_export_buttons()
+        if category == jobs.KISS:
+            try:
+                curves = [item.curve if isinstance(item, KissingerScanItem) else None for item in data]
+                fit = fit_kissinger(inputs, source_names=labels)
+                if fit.valid:
+                    preview_png = Path(tempfile.gettempdir()) / "hdw_kissinger_preview.png"
+                    plot_kissinger(fit, preview_png, curves=curves, title=f"{first.stem} - Kissinger 预览")
+                    parent._set_origin_preview(preview_png)
+                    parent.capacity_label.setText("表观活化能 Ea")
+                    parent.metric_labels["capacity"].setText(f"{fit.ea_kj_mol:.2f} kJ/mol")
+                    ea_str = (
+                        f"{fit.ea_kj_mol:.2f} ± {fit.ea_se_kj_mol:.2f} kJ/mol"
+                        if math.isfinite(fit.ea_se_kj_mol)
+                        else f"{fit.ea_kj_mol:.2f} kJ/mol"
+                    )
+                    parent.summary_label.setText(
+                        f"Kissinger 预拟合完成\nEa = {ea_str}\nR² = {fit.r_squared:.5f}\n点击上方缩略图可查看大图"
+                    )
+            except Exception:
+                pass
         parent._info(f"已加载 {len(labels)} 组数据")
 
     parent._run_in_background(lambda: jobs.scan(category, paths, encoding, threshold), loaded,
