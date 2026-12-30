@@ -48,10 +48,10 @@ def test_dialogs_open(window, dark, bg, fg, monkeypatch):
     colors = []
 
     def fake_exec(dlg):
-        dlg.show()
-        QApplication.processEvents()
+        dlg.ensurePolished()
         titles.append(dlg.windowTitle())
         label = dlg.findChild(QLabel)
+        label.ensurePolished()
         colors.append((dlg.palette().color(dlg.backgroundRole()).name(),
                        label.palette().color(label.foregroundRole()).name()))
         dlg.reject()
