@@ -48,16 +48,25 @@ def test_dialogs_open(window, dark, bg, fg):
         window._toggle_theme()
     titles = []
     colors = []
-    def close():
-        dialog = QApplication.activeModalWidget()
-        titles.append(dialog.windowTitle())
-        label = dialog.findChild(QLabel)
-        colors.append((dialog.grab().toImage().pixelColor(5, 5).name(),
-                       label.palette().color(label.foregroundRole()).name()))
-        dialog.reject()
     for fn in (window._on_global_config, window._on_env_check):
-        QTimer.singleShot(20, close)
+        attempts = {"n": 0}
+        def close():
+            dialog = QApplication.activeModalWidget()
+            if dialog is None or not dialog.isVisible():
+                attempts["n"] += 1
+                if attempts["n"] < 25:
+                    QTimer.singleShot(30, close)
+                return
+            dialog.ensurePolished()
+            QApplication.processEvents()
+            titles.append(dialog.windowTitle())
+            label = dialog.findChild(QLabel)
+            colors.append((dialog.grab().toImage().pixelColor(5, 5).name(),
+                           label.palette().color(label.foregroundRole()).name()))
+            dialog.reject()
+        QTimer.singleShot(50, close)
         fn()
+        QApplication.processEvents()
     assert titles == ["全局配置", "环境检测"]
     assert colors == [(bg, fg)] * 2
 
