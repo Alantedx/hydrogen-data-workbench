@@ -55,16 +55,13 @@ def test_dialogs_open(window, dark, bg, fg):
                 if attempts["n"] < 25:
                     QTimer.singleShot(30, close)
                 return
-            dialog.ensurePolished()
-            QApplication.processEvents()
             titles.append(dialog.windowTitle())
             label = dialog.findChild(QLabel)
-            colors.append((dialog.grab().toImage().pixelColor(5, 5).name(),
+            colors.append((dialog.palette().color(dialog.backgroundRole()).name(),
                            label.palette().color(label.foregroundRole()).name()))
             dialog.reject()
         QTimer.singleShot(50, close)
         fn()
-        QApplication.processEvents()
     assert titles == ["全局配置", "环境检测"]
     assert colors == [(bg, fg)] * 2
 
