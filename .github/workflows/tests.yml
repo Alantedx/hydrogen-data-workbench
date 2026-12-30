@@ -31,4 +31,6 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: python -c "import qt_workbench; from hdw_science.xps import load_xps_library; assert len(load_xps_library().regions)==14"
       - name: Run headless test suite
-        run: python -m pytest -q -m "not origin"
+        run: |
+          python -m pytest -q -m "not origin" --ignore=tests/science
+          python -m pytest -q -m "not origin" tests/science
