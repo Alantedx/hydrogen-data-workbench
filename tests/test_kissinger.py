@@ -276,5 +276,4 @@ def test_qt_kissinger_auto_prefill_preview_and_origin_button(tmp_path, monkeypat
         assert (tmp_path / "kiss_export_kissinger.png").is_file()
     finally:
         w.close()
-        w.deleteLater()
         app.processEvents()

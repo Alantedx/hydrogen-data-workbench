@@ -18,7 +18,6 @@ def window(tmp_path, monkeypatch):
     view = MainWindow()
     yield view
     view.close()
-    view.deleteLater()
     app.processEvents()
 
 

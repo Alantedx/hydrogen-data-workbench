@@ -36,5 +36,4 @@ def test_switch(monkeypatch):
         assert not w.science and not w.mass_edit.isHidden()
     finally:
         w.close()
-        w.deleteLater()
         app.processEvents()
