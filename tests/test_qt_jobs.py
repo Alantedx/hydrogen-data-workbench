@@ -40,27 +40,25 @@ def test_workspace_parent_and_search(window, tmp_path, monkeypatch):
     (False, "#ffffff", "#162e39"),
     (True, "#20282e", "#edf4f5"),
 ])
-def test_dialogs_open(window, dark, bg, fg):
-    from PySide6.QtWidgets import QLabel
+def test_dialogs_open(window, dark, bg, fg, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QLabel
     if dark:
         window._toggle_theme()
     titles = []
     colors = []
+
+    def fake_exec(dlg):
+        dlg.show()
+        QApplication.processEvents()
+        titles.append(dlg.windowTitle())
+        label = dlg.findChild(QLabel)
+        colors.append((dlg.palette().color(dlg.backgroundRole()).name(),
+                       label.palette().color(label.foregroundRole()).name()))
+        dlg.reject()
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
     for fn in (window._on_global_config, window._on_env_check):
-        attempts = {"n": 0}
-        def close():
-            dialog = QApplication.activeModalWidget()
-            if dialog is None or not dialog.isVisible():
-                attempts["n"] += 1
-                if attempts["n"] < 25:
-                    QTimer.singleShot(30, close)
-                return
-            titles.append(dialog.windowTitle())
-            label = dialog.findChild(QLabel)
-            colors.append((dialog.palette().color(dialog.backgroundRole()).name(),
-                           label.palette().color(label.foregroundRole()).name()))
-            dialog.reject()
-        QTimer.singleShot(50, close)
         fn()
     assert titles == ["全局配置", "环境检测"]
     assert colors == [(bg, fg)] * 2
